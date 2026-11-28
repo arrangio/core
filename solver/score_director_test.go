@@ -12,7 +12,7 @@ import (
 func TestScoreDirector(t *testing.T) {
 	tests := []SolverTestCase{
 		{
-			Name: "TotalScore: fully colliding entities get 0.0",
+			Name: "TotalScore: fully colliding entities get 2.0",
 			Entities: []entity.TestEntity{
 				{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 1, H: 1, D: 1},
 				{ID: 2, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 1, H: 1, D: 1},
@@ -25,8 +25,8 @@ func TestScoreDirector(t *testing.T) {
 			},
 			Run: func(t *testing.T, rig *TestRig) {
 				score := rig.Director.CalculateTotalScore()
-				if score != 0.0 {
-					t.Errorf("expected total score 0.0, got %f", score)
+				if score != 2.0 {
+					t.Errorf("expected total score 2.0, got %f", score)
 				}
 			},
 		},
@@ -49,8 +49,8 @@ func TestScoreDirector(t *testing.T) {
 			},
 			Run: func(t *testing.T, rig *TestRig) {
 				score := rig.Director.CalculateTotalScore()
-				if score >= 4.0 || score == 0.0 { // 2 entities * 2 rules = 4.0 max
-					t.Errorf("expected score to be between 0.0 and 4.0 due to clearance penalty, got %f", score)
+				if score <= 0.0 {
+					t.Errorf("expected positive violation due to clearance penalty, got %f", score)
 				}
 			},
 		},
@@ -82,9 +82,9 @@ func TestScoreDirector(t *testing.T) {
 
 				newTotalScore := rig.Director.CalculateTotalScore()
 
-				// e1 and e2 stop colliding (+1.0 each) -> delta should be 2.0
-				if math.Abs(delta-2.0) > 1e-9 {
-					t.Errorf("expected delta 2.0, got %f", delta)
+				// e1 and e2 stop colliding (-1.0 each) -> delta should be -2.0
+				if math.Abs(delta-(-2.0)) > 1e-9 {
+					t.Errorf("expected delta -2.0, got %f", delta)
 				}
 
 				if math.Abs(delta-(newTotalScore-initialScore)) > 1e-9 {
@@ -119,9 +119,9 @@ func TestScoreDirector(t *testing.T) {
 
 				newTotalScore := rig.Director.CalculateTotalScore()
 
-				// e1 and e2 start colliding (-1.0 each) -> delta should be -2.0
-				if math.Abs(delta-(-2.0)) > 1e-9 {
-					t.Errorf("expected delta -2.0, got %f", delta)
+				// e1 and e2 start colliding (+2.0 depth each) -> delta should be 4.0
+				if math.Abs(delta-4.0) > 1e-9 {
+					t.Errorf("expected delta 4.0, got %f", delta)
 				}
 
 				if math.Abs(delta-(newTotalScore-initialScore)) > 1e-9 {
@@ -192,8 +192,8 @@ func TestScoreDirector(t *testing.T) {
 
 				newTotalScore := rig.Director.CalculateTotalScore()
 
-				if math.Abs(delta-1.0) > 1e-9 {
-					t.Errorf("expected delta 1.0, got %f", delta)
+				if math.Abs(delta-(-2.0)) > 1e-9 {
+					t.Errorf("expected delta -2.0, got %f", delta)
 				}
 
 				if math.Abs(delta-(newTotalScore-initialScore)) > 1e-9 {

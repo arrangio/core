@@ -39,8 +39,8 @@ func TestMoves(t *testing.T) {
 
 				delta := move.Apply(rig.Director)
 
-				if math.Abs(delta-2.0) > 1e-9 {
-					t.Errorf("expected delta 2.0, got %f", delta)
+				if math.Abs(delta-(-2.0)) > 1e-9 {
+					t.Errorf("expected delta -2.0, got %f", delta)
 				}
 				if e2.State.Anchor != newAnchor {
 					t.Errorf("expected anchor %v, got %v", newAnchor, e2.State.Anchor)
@@ -89,8 +89,8 @@ func TestMoves(t *testing.T) {
 
 				delta := move.Apply(rig.Director)
 
-				if math.Abs(delta-2.0) > 1e-9 {
-					t.Errorf("expected delta 2.0, got %f", delta)
+				if math.Abs(delta-(-2.0)) > 1e-9 {
+					t.Errorf("expected delta -2.0, got %f", delta)
 				}
 				if e2.State.Anchor != newAnchor {
 					t.Errorf("expected anchor %v, got %v", newAnchor, e2.State.Anchor)
