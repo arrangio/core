@@ -144,15 +144,15 @@ func (g *Grid[T]) cellInBounds(minX, minY, minZ, maxX, maxY, maxZ int64) bool {
 		maxX < g.sizeX && maxY < g.sizeY && maxZ < g.sizeZ
 }
 
-// InBounds reports whether the half-open box [minPt, maxPt) lies completely within the grid's cell domain.
+// InBounds reports whether the half-open box [minPt, maxPt) lies completely within the grid
 func (g *Grid[T]) InBounds(minPt, maxPt geometry.Point64) bool {
 	minX, minY, minZ := g.worldToCell(minPt.X, minPt.Y, minPt.Z)
 	maxX, maxY, maxZ := g.maxBoundsToCell(minPt, maxPt)
 	return g.cellInBounds(minX, minY, minZ, maxX, maxY, maxZ)
 }
 
-// Insert indexes item into the grid cells it overlaps.
-// Returns true if item lies completely within the grid bounds, or false if it was clipped or outside.
+// Insert indexes item into the grid cells it overlaps
+// Returns true if item lies completely within the grid bounds, or false if it was clipped or outside
 func (g *Grid[T]) Insert(item T) bool {
 	minBounds, maxBounds := item.WorldBounds()
 	itemID := item.GetID() // Hoist GetID() out of grid traversal loops
@@ -280,8 +280,8 @@ func (g *Grid[T]) removeFromCell(cellIdx int64, itemID uint64) {
 }
 
 // Move performs a differential update to the grid. It only removes the object
-// from cells it no longer occupies and adds it to newly occupied cells.
-// Returns true if the new position lies completely within the grid bounds, or false if clipped or outside.
+// from cells it no longer occupies and adds it to newly occupied cells
+// Returns true if the new position lies completely within the grid bounds, or false if clipped or outside
 func (g *Grid[T]) Move(item T, oldMin, oldMax, newMin, newMax geometry.Point64) bool {
 	itemID := item.GetID() // Hoist GetID() out of grid traversal loops
 	oldMinX, oldMinY, oldMinZ := g.worldToCell(oldMin.X, oldMin.Y, oldMin.Z)

@@ -6,6 +6,7 @@ import (
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 	"github.com/arrangio/core/grid"
+	"github.com/arrangio/core/tags"
 )
 
 func TestGrid(t *testing.T) {
@@ -406,5 +407,63 @@ func TestNewGrid_Validation(t *testing.T) {
 				t.Errorf("expected non-nil grid")
 			}
 		})
+	}
+}
+
+func TestGrid_OutOfBoundsReporting(t *testing.T) {
+	g, err := grid.NewGrid[*entity.Entity](3, 0, 0, 0, 64, 64, 64, 64)
+	if err != nil {
+		t.Fatalf("NewGrid failed: %v", err)
+	}
+
+	makeEntity := func(id uint64, x, y, z int64, w, h, d int16) *entity.Entity {
+		def := &entity.EntityDef{Shape: &geometry.Box{W: w, H: h, D: d}}
+		return entity.NewEntity(def, id, tags.NewMask(), geometry.Point64{X: x, Y: y, Z: z})
+	}
+
+	if !g.InBounds(geometry.Point64{X: 0, Y: 0, Z: 0}, geometry.Point64{X: 64, Y: 64, Z: 64}) {
+		t.Errorf("expected [0, 64)^3 to be in bounds")
+	}
+	if g.InBounds(geometry.Point64{X: -1, Y: 0, Z: 0}, geometry.Point64{X: 10, Y: 10, Z: 10}) {
+		t.Errorf("expected [-1, 10) to be out of bounds")
+	}
+	if g.InBounds(geometry.Point64{X: 0, Y: 0, Z: 0}, geometry.Point64{X: 65, Y: 10, Z: 10}) {
+		t.Errorf("expected [0, 65) to be out of bounds")
+	}
+
+	inside := makeEntity(1, 0, 0, 0, 10, 10, 10)
+	if !g.Insert(inside) {
+		t.Errorf("Insert(inside) = false, want true")
+	}
+
+	partial := makeEntity(2, 60, 0, 0, 10, 10, 10)
+	if g.Insert(partial) {
+		t.Errorf("Insert(partial out of bounds) = true, want false")
+	}
+
+	outside := makeEntity(3, 100, 100, 100, 10, 10, 10)
+	if g.Insert(outside) {
+		t.Errorf("Insert(outside) = true, want false")
+	}
+
+	// Move inside -> outside should return false and remove from old cells
+	oldMin, oldMax := inside.WorldBounds()
+	newAnchor := geometry.Point64{X: 200, Y: 200, Z: 200}
+	newMin, newMax := inside.BoundsAt(newAnchor, 0)
+	if g.Move(inside, oldMin, oldMax, newMin, newMax) {
+		t.Errorf("Move(to outside) = true, want false")
+	}
+
+	qc := grid.NewQueryContext[*entity.Entity](16)
+	res := g.QueryBuf(geometry.Point64{X: 0, Y: 0, Z: 0}, geometry.Point64{X: 64, Y: 64, Z: 64}, qc)
+	for _, item := range res {
+		if item.ID == inside.ID {
+			t.Errorf("entity 1 should have been removed from old cells after moving outside")
+		}
+	}
+
+	// Move back inside -> returns true
+	if !g.Move(inside, newMin, newMax, oldMin, oldMax) {
+		t.Errorf("Move(back inside) = false, want true")
 	}
 }
