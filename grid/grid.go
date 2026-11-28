@@ -139,12 +139,27 @@ func (g *Grid[T]) MortonKey(wx, wy int64) uint64 {
 	return (uint64(part1By1(cy)) << 1) | uint64(part1By1(cx))
 }
 
-func (g *Grid[T]) Insert(item T) {
+func (g *Grid[T]) cellInBounds(minX, minY, minZ, maxX, maxY, maxZ int64) bool {
+	return minX >= 0 && minY >= 0 && minZ >= 0 &&
+		maxX < g.sizeX && maxY < g.sizeY && maxZ < g.sizeZ
+}
+
+// InBounds reports whether the half-open box [minPt, maxPt) lies completely within the grid's cell domain.
+func (g *Grid[T]) InBounds(minPt, maxPt geometry.Point64) bool {
+	minX, minY, minZ := g.worldToCell(minPt.X, minPt.Y, minPt.Z)
+	maxX, maxY, maxZ := g.maxBoundsToCell(minPt, maxPt)
+	return g.cellInBounds(minX, minY, minZ, maxX, maxY, maxZ)
+}
+
+// Insert indexes item into the grid cells it overlaps.
+// Returns true if item lies completely within the grid bounds, or false if it was clipped or outside.
+func (g *Grid[T]) Insert(item T) bool {
 	minBounds, maxBounds := item.WorldBounds()
 	itemID := item.GetID() // Hoist GetID() out of grid traversal loops
 
 	minX, minY, minZ := g.worldToCell(minBounds.X, minBounds.Y, minBounds.Z)
 	maxX, maxY, maxZ := g.maxBoundsToCell(minBounds, maxBounds)
+	inBounds := g.cellInBounds(minX, minY, minZ, maxX, maxY, maxZ)
 
 	// Clamp bounds to eliminate innermost loop bounds checking.
 	minX = max(0, minX)
@@ -155,7 +170,7 @@ func (g *Grid[T]) Insert(item T) {
 	maxZ = min(g.sizeZ-1, maxZ)
 
 	if minX > maxX || minY > maxY || minZ > maxZ {
-		return
+		return false
 	}
 
 	for z := minZ; z <= maxZ; z++ {
@@ -168,6 +183,7 @@ func (g *Grid[T]) Insert(item T) {
 			}
 		}
 	}
+	return inBounds
 }
 
 func (g *Grid[T]) addToCell(cellIdx int64, item T, itemID uint64) {
@@ -265,20 +281,20 @@ func (g *Grid[T]) removeFromCell(cellIdx int64, itemID uint64) {
 
 // Move performs a differential update to the grid. It only removes the object
 // from cells it no longer occupies and adds it to newly occupied cells.
-// This is significantly faster than Remove() followed by Insert() for small movements
-// (a core operation in Simulated Annealing).
-func (g *Grid[T]) Move(item T, oldMin, oldMax, newMin, newMax geometry.Point64) {
+// Returns true if the new position lies completely within the grid bounds, or false if clipped or outside.
+func (g *Grid[T]) Move(item T, oldMin, oldMax, newMin, newMax geometry.Point64) bool {
 	itemID := item.GetID() // Hoist GetID() out of grid traversal loops
 	oldMinX, oldMinY, oldMinZ := g.worldToCell(oldMin.X, oldMin.Y, oldMin.Z)
 	oldMaxX, oldMaxY, oldMaxZ := g.maxBoundsToCell(oldMin, oldMax)
 	newMinX, newMinY, newMinZ := g.worldToCell(newMin.X, newMin.Y, newMin.Z)
 	newMaxX, newMaxY, newMaxZ := g.maxBoundsToCell(newMin, newMax)
+	inBounds := g.cellInBounds(newMinX, newMinY, newMinZ, newMaxX, newMaxY, newMaxZ)
 
 	// fast-path if the object remains in the same cells
 	if oldMinX == newMinX && oldMaxX == newMaxX &&
 		oldMinY == newMinY && oldMaxY == newMaxY &&
 		oldMinZ == newMinZ && oldMaxZ == newMaxZ {
-		return
+		return inBounds
 	}
 
 	// Calculate the union of the old and new cell ranges.
@@ -322,6 +338,7 @@ func (g *Grid[T]) Move(item T, oldMin, oldMax, newMin, newMax geometry.Point64) 
 			}
 		}
 	}
+	return inBounds
 }
 
 func (g *Grid[T]) WorldBounds() (geometry.Point64, geometry.Point64) {
