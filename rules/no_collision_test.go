@@ -26,7 +26,7 @@ func TestNoCollisionRule(t *testing.T) {
 				Neighbors: []entity.TestEntity{
 					{ID: 2, Anchor: geometry.Point64{X: 5, Y: 5, Z: 5}},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 			{
 				Name:    "No collision (objects touching boundaries)",
@@ -34,7 +34,7 @@ func TestNoCollisionRule(t *testing.T) {
 				Neighbors: []entity.TestEntity{
 					{ID: 2, Anchor: geometry.Point64{X: 1, Y: 0, Z: 0}},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 			{
 				Name:    "Collision detected (objects overlap)",
@@ -42,7 +42,23 @@ func TestNoCollisionRule(t *testing.T) {
 				Neighbors: []entity.TestEntity{
 					{ID: 2, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 				},
-				Expected: 0.0,
+				Expected: 1.0,
+			},
+			{
+				Name:    "Shallow overlap (depth 1)",
+				Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 4, H: 4, D: 4},
+				Neighbors: []entity.TestEntity{
+					{ID: 2, Anchor: geometry.Point64{X: 3, Y: 0, Z: 0}, W: 4, H: 4, D: 4},
+				},
+				Expected: 1.0,
+			},
+			{
+				Name:    "Deep overlap (depth 3 > shallow 1)",
+				Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 4, H: 4, D: 4},
+				Neighbors: []entity.TestEntity{
+					{ID: 2, Anchor: geometry.Point64{X: 1, Y: 0, Z: 0}, W: 4, H: 4, D: 4},
+				},
+				Expected: 3.0,
 			},
 			{
 				Name:    "Ignore self collision",
@@ -50,7 +66,7 @@ func TestNoCollisionRule(t *testing.T) {
 				Neighbors: []entity.TestEntity{
 					{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		}
 
@@ -70,12 +86,12 @@ func TestNoCollisionRule(t *testing.T) {
 					Obstacle: rules.Selector{MatchAny: true},
 				},
 				tc: RuleTestCase{
-					Name:    "Subject tag mismatch -> ignore rule (score 1.0)",
+					Name:    "Subject tag mismatch -> ignore rule (violation 0.0)",
 					Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 					Neighbors: []entity.TestEntity{
 						{ID: 2, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, Tags: []int{tagOther}},
 					},
-					Expected: 1.0,
+					Expected: 0.0,
 				},
 			},
 			{
@@ -84,12 +100,12 @@ func TestNoCollisionRule(t *testing.T) {
 					Obstacle: rules.Selector{Mask: tags.NewMask().With(tagObstacle)},
 				},
 				tc: RuleTestCase{
-					Name:    "Obstacle tag mismatch -> ignore collision (score 1.0)",
+					Name:    "Obstacle tag mismatch -> ignore collision (violation 0.0)",
 					Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 					Neighbors: []entity.TestEntity{
 						{ID: 2, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, Tags: []int{tagOther}},
 					},
-					Expected: 1.0,
+					Expected: 0.0,
 				},
 			},
 			{
@@ -98,12 +114,12 @@ func TestNoCollisionRule(t *testing.T) {
 					Obstacle: rules.Selector{TargetID: 42},
 				},
 				tc: RuleTestCase{
-					Name:    "Obstacle TargetID match -> collision detected (score 0.0)",
+					Name:    "Obstacle TargetID match -> collision detected (violation 1.0)",
 					Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 					Neighbors: []entity.TestEntity{
 						{ID: 42, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 					},
-					Expected: 0.0,
+					Expected: 1.0,
 				},
 			},
 		}

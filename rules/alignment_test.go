@@ -30,7 +30,7 @@ func TestAlignmentRule(t *testing.T) {
 				Neighbors: []entity.TestEntity{
 					{ID: 2, Anchor: geometry.Point64{X: 10, Y: 20, Z: 5}},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 		{
@@ -45,7 +45,7 @@ func TestAlignmentRule(t *testing.T) {
 				Neighbors: []entity.TestEntity{
 					{ID: 2, Anchor: geometry.Point64{X: 30, Y: 15, Z: 10}},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 		{
@@ -60,7 +60,7 @@ func TestAlignmentRule(t *testing.T) {
 				Neighbors: []entity.TestEntity{
 					{ID: 2, Anchor: geometry.Point64{X: 12, Y: 8, Z: 0}},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 		// test score being calculated correctly
@@ -71,12 +71,12 @@ func TestAlignmentRule(t *testing.T) {
 				Radius: 50,
 			},
 			tc: RuleTestCase{
-				Name:    "Misalignment by 1 unit on X (diff=1 -> score 1/(1+1) = 0.5)",
+				Name:    "Misalignment by 1 unit on X (diff=1 -> violation 1.0)",
 				Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 11, Y: 0, Z: 0}},
 				Neighbors: []entity.TestEntity{
 					{ID: 2, Anchor: geometry.Point64{X: 10, Y: 5, Z: 0}},
 				},
-				Expected: 0.5,
+				Expected: 1.0,
 			},
 		},
 		{
@@ -86,12 +86,12 @@ func TestAlignmentRule(t *testing.T) {
 				Radius: 50,
 			},
 			tc: RuleTestCase{
-				Name:    "Misalignment by 3 units on Y (diff=3 -> score 1/(3+1) = 0.25)",
+				Name:    "Misalignment by 3 units on Y (diff=3 -> violation 3.0)",
 				Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 10, Z: 0}},
 				Neighbors: []entity.TestEntity{
 					{ID: 2, Anchor: geometry.Point64{X: 0, Y: 7, Z: 0}},
 				},
-				Expected: 0.25,
+				Expected: 3.0,
 			},
 		},
 		// choose the closest neighbor
@@ -108,7 +108,7 @@ func TestAlignmentRule(t *testing.T) {
 					{ID: 2, Anchor: geometry.Point64{X: 2, Y: 0, Z: 0}},  // diff = 10
 					{ID: 3, Anchor: geometry.Point64{X: 10, Y: 0, Z: 0}}, // diff = 2 (closest)
 				},
-				Expected: 1.0 / 3.0,
+				Expected: 2.0,
 			},
 		},
 		// test how rule works with `Selector`
@@ -124,7 +124,7 @@ func TestAlignmentRule(t *testing.T) {
 				Neighbors: []entity.TestEntity{
 					{ID: 2, Anchor: geometry.Point64{X: 10, Y: 0, Z: 0}, Tags: []int{tagOther}},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 		{
@@ -139,7 +139,7 @@ func TestAlignmentRule(t *testing.T) {
 				Neighbors: []entity.TestEntity{
 					{ID: 1, Anchor: geometry.Point64{X: 10, Y: 0, Z: 0}}, // same ID
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 		// neighbor outside of `Radius`
@@ -155,7 +155,7 @@ func TestAlignmentRule(t *testing.T) {
 				Neighbors: []entity.TestEntity{
 					{ID: 2, Anchor: geometry.Point64{X: 100, Y: 100, Z: 100}},
 				},
-				Expected: 1.0, // no neighbors in search radius
+				Expected: 0.0, // no neighbors in search radius
 			},
 		},
 		// non-valid axis

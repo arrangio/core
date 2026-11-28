@@ -40,6 +40,7 @@ type RuleContext struct {
 }
 
 type Rule interface {
+	// Evaluate returns a non-negative violation magnitude (0.0 means satisfied or not applicable).
 	Evaluate(subject *entity.Entity, ctx *RuleContext) float64
 	ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum
 }
@@ -49,6 +50,23 @@ func CalculateAxisOverlap(aMin, aMax, bMin, bMax int64) int64 {
 	overlapMin := max(aMin, bMin)
 	overlapMax := min(aMax, bMax)
 	return max(0, overlapMax-overlapMin)
+}
+
+// CalculateOverlapDepth returns the minimum axis overlap depth of two AABBs, or 0 if disjoint.
+func CalculateOverlapDepth(aMin, aMax, bMin, bMax geometry.Point64) int64 {
+	ox := CalculateAxisOverlap(aMin.X, aMax.X, bMin.X, bMax.X)
+	if ox <= 0 {
+		return 0
+	}
+	oy := CalculateAxisOverlap(aMin.Y, aMax.Y, bMin.Y, bMax.Y)
+	if oy <= 0 {
+		return 0
+	}
+	oz := CalculateAxisOverlap(aMin.Z, aMax.Z, bMin.Z, bMax.Z)
+	if oz <= 0 {
+		return 0
+	}
+	return min(ox, min(oy, oz))
 }
 
 func AbsI64(v int64) int64 {

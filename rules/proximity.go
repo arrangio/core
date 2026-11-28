@@ -22,11 +22,8 @@ func (r *ProximityRule) MaxInfluenceRadius() int64 {
 }
 
 func (r *ProximityRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
-	if r.MaxDist <= 0 {
+	if r.MaxDist <= 0 || !r.Target.Matches(subject) {
 		return 0.0
-	}
-	if !r.Target.Matches(subject) {
-		return 1.0
 	}
 	anchor := subject.State.Anchor
 
@@ -41,11 +38,10 @@ func (r *ProximityRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float
 		Z: anchor.Z + r.MaxDist,
 	}
 
-	// all entities from `searchMin` to `searchMax`
 	neighbors := ctx.EntityGrid.QueryBuf(searchMin, searchMax, ctx.EntityQCtx)
 
-	maxDistSq := r.MaxDist * r.MaxDist
-	minDistSq := maxDistSq
+	maxDistF := float64(r.MaxDist)
+	minDist := maxDistF
 	found := false
 
 	for _, neighbor := range neighbors {
@@ -53,26 +49,23 @@ func (r *ProximityRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float
 			continue
 		}
 
-		// calculate distance between `subject` and found object
 		nAnchor := neighbor.State.Anchor
-		dx := anchor.X - nAnchor.X
-		dy := anchor.Y - nAnchor.Y
-		dz := anchor.Z - nAnchor.Z
+		dx := float64(anchor.X - nAnchor.X)
+		dy := float64(anchor.Y - nAnchor.Y)
+		dz := float64(anchor.Z - nAnchor.Z)
 
-		distSq := (dx * dx) + (dy * dy) + (dz * dz)
-		// calculate distance between `subject` and the closest object with matching `Selector`
-		if distSq < minDistSq {
-			minDistSq = distSq
+		d := math.Sqrt(dx*dx + dy*dy + dz*dz)
+		if d < minDist {
+			minDist = d
 			found = true
 		}
 	}
 
 	if !found {
-		return 0.0
+		return maxDistF
 	}
 
-	// return normalized score -- greater means closer
-	return 1.0 - (float64(minDistSq) / float64(maxDistSq))
+	return minDist
 }
 
 func (r *ProximityRule) ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum {

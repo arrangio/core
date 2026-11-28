@@ -19,10 +19,10 @@ func (r *SeparationRule) MaxInfluenceRadius() int64 {
 
 func (r *SeparationRule) Evaluate(e *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(e) {
-		return 1.0
+		return 0.0
 	}
 
-	minScore := 1.0
+	var violation float64
 
 	sMin, sMax := e.WorldBounds()
 
@@ -55,19 +55,10 @@ func (r *SeparationRule) Evaluate(e *entity.Entity, ctx *RuleContext) float64 {
 		maxDist := max(distX, max(distY, distZ))
 
 		if maxDist < r.MinDistance {
-			var score float64
-			if maxDist <= 0 {
-				score = 0.0
-			} else {
-				score = float64(maxDist) / float64(r.MinDistance)
-			}
-
-			if score < minScore {
-				minScore = score
-			}
+			violation += float64(r.MinDistance - maxDist)
 		}
 	}
-	return minScore
+	return violation
 }
 
 // calculate the length of a gap between two segments

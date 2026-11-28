@@ -14,7 +14,7 @@ type NoCollisionRule struct {
 // check if object overlaps with objects nearby having `Obstacle` Selector
 func (r *NoCollisionRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(subject) {
-		return 1.0
+		return 0.0
 	}
 
 	minBounds, maxBounds := subject.WorldBounds()
@@ -22,6 +22,7 @@ func (r *NoCollisionRule) Evaluate(subject *entity.Entity, ctx *RuleContext) flo
 	neighbors := ctx.EntityGrid.QueryBuf(minBounds, maxBounds, ctx.EntityQCtx)
 
 	subFp := subject.AsFootprint()
+	var violation float64
 
 	for _, neighbor := range neighbors {
 		if subject.ID == neighbor.ID {
@@ -34,11 +35,13 @@ func (r *NoCollisionRule) Evaluate(subject *entity.Entity, ctx *RuleContext) flo
 
 		nFp := neighbor.AsFootprint()
 		if collision.CheckCollision(&subFp, &nFp) {
-			return 0.0
+			nMin, nMax := neighbor.WorldBounds()
+			depth := CalculateOverlapDepth(minBounds, maxBounds, nMin, nMax)
+			violation += max(1.0, float64(depth))
 		}
 	}
 
-	return 1.0
+	return violation
 }
 
 func (r *NoCollisionRule) ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum {

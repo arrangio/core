@@ -53,17 +53,17 @@ func (r *OrientationRule) scoreFacing(worldFacing geometry.Point64) float64 {
 
 func (r *OrientationRule) Evaluate(e *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(e) {
-		return 1.0
+		return 0.0
 	}
 
 	worldFacing, ok := e.WorldFacing(r.Marker)
 
 	// object has no facing with such Marker
 	if !ok {
-		return 1.0
+		return 0.0
 	}
 
-	return r.scoreFacing(worldFacing)
+	return 1.0 - r.scoreFacing(worldFacing)
 }
 
 func (r *OrientationRule) ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum {
@@ -83,7 +83,7 @@ func (r *OrientationRule) ComputeForce(subject *entity.Entity, forceCtx *ForceCo
 	sizeZ := sMax.Z - sMin.Z
 	extent := max(sizeX, max(sizeY, sizeZ))
 
-	score := r.Evaluate(subject, nil)
+	score := 1.0 - r.Evaluate(subject, nil)
 	if score < 1.0 {
 		penalty := int64((1.0 - score) * float64(extent))
 		accum.Penalty = penalty

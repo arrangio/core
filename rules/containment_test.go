@@ -32,7 +32,7 @@ func TestContainmentRule(t *testing.T) {
 					W:      2, H: 2, D: 2,
 					Tags: []int{tagB},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 
@@ -52,7 +52,7 @@ func TestContainmentRule(t *testing.T) {
 					H:      5,
 					D:      5,
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 
@@ -72,7 +72,7 @@ func TestContainmentRule(t *testing.T) {
 					H:      10,
 					D:      10,
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 
@@ -84,13 +84,13 @@ func TestContainmentRule(t *testing.T) {
 				Max:    geometry.Point64{X: 10, Y: 10, Z: 10},
 			},
 			tc: RuleTestCase{
-				Name: "Protruding on X axis by 1 (diff=1 -> score 0.5)",
+				Name: "Protruding on X axis by 1 (diff=1 -> violation 1.0)",
 				Subject: entity.TestEntity{
 					ID:     1,
 					Anchor: geometry.Point64{X: 9, Y: 0, Z: 0},
 					W:      2, H: 2, D: 2,
 				},
-				Expected: 0.5,
+				Expected: 1.0,
 			},
 		},
 		// subject is outside given cube on multiple axes
@@ -101,7 +101,7 @@ func TestContainmentRule(t *testing.T) {
 				Max:    geometry.Point64{X: 10, Y: 10, Z: 10},
 			},
 			tc: RuleTestCase{
-				Name: "Protruding on X (diff=2) and Y below min (diff=1) -> total diff=3 -> score 0.25",
+				Name: "Protruding on X (diff=2) and Y below min (diff=1) -> total diff=3 -> violation 3.0",
 				Subject: entity.TestEntity{
 					ID:     1,
 					Anchor: geometry.Point64{X: 10, Y: -1, Z: 0},
@@ -109,7 +109,7 @@ func TestContainmentRule(t *testing.T) {
 					H:      2,
 					D:      2,
 				},
-				Expected: 0.25,
+				Expected: 3.0,
 			},
 		},
 	}

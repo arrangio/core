@@ -41,7 +41,7 @@ func TestSeparationRule(t *testing.T) {
 						Tags:   []int{tagB},
 					},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 
@@ -55,7 +55,7 @@ func TestSeparationRule(t *testing.T) {
 					Tags:   []int{tagA},
 				},
 				Neighbors: []entity.TestEntity{},
-				Expected:  1.0,
+				Expected:  0.0,
 			},
 		},
 
@@ -77,14 +77,14 @@ func TestSeparationRule(t *testing.T) {
 						Tags: []int{tagB},
 					},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 
 		{
 			rule: baseRule,
 			tc: RuleTestCase{
-				Name: "Obstacle is inside separation zone (dist=2, min-5) -> score 0.4",
+				Name: "Obstacle is inside separation zone (dist=2, min=5) -> violation 3.0",
 				Subject: entity.TestEntity{
 					ID:     1,
 					Anchor: geometry.Point64{X: 0, Y: 0, Z: 0},
@@ -99,14 +99,14 @@ func TestSeparationRule(t *testing.T) {
 						Tags: []int{tagB},
 					},
 				},
-				Expected: 0.4,
+				Expected: 3.0,
 			},
 		},
 
 		{
 			rule: baseRule,
 			tc: RuleTestCase{
-				Name: "Obstacle overlaps or touches -> score 0.0",
+				Name: "Obstacle overlaps or touches -> violation 5.0",
 				Subject: entity.TestEntity{
 					ID:     1,
 					Anchor: geometry.Point64{X: 0, Y: 0, Z: 0},
@@ -121,7 +121,7 @@ func TestSeparationRule(t *testing.T) {
 						Tags: []int{tagB},
 					},
 				},
-				Expected: 0.0,
+				Expected: 5.0,
 			},
 		},
 	}

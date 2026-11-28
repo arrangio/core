@@ -21,7 +21,7 @@ func (r *AlignmentRule) MaxInfluenceRadius() int64 {
 
 func (r *AlignmentRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(subject) {
-		return 1.0
+		return 0.0
 	}
 
 	anchor := subject.State.Anchor
@@ -82,15 +82,11 @@ func (r *AlignmentRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float
 		}
 	}
 
-	if !found {
-		return 1.0
+	if !found || minDiff == 0 {
+		return 0.0
 	}
 
-	if minDiff == 0 {
-		return 1.0
-	}
-
-	return 1.0 / float64(minDiff+1)
+	return float64(minDiff)
 }
 
 func (r *AlignmentRule) ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum {

@@ -31,13 +31,13 @@ func TestOrientationRule(t *testing.T) {
 				TargetVector: geometry.Point64{X: 0, Y: 1, Z: 0},
 			},
 			tc: RuleTestCase{
-				Name: "Selector ignores non-matching entity -> 1.0",
+				Name: "Selector ignores non-matching entity -> 0.0",
 				Subject: entity.TestEntity{
 					ID:      1,
 					Tags:    []int{tagOther},
 					Facings: defaultFacings,
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 
@@ -49,13 +49,13 @@ func TestOrientationRule(t *testing.T) {
 				TargetVector: geometry.Point64{X: 0, Y: 1, Z: 0},
 			},
 			tc: RuleTestCase{
-				Name: "Missing marker -> 1.0",
+				Name: "Missing marker -> 0.0",
 				Subject: entity.TestEntity{
 					ID:      1,
 					Tags:    []int{tagTarget},
 					Facings: defaultFacings,
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 
@@ -67,13 +67,13 @@ func TestOrientationRule(t *testing.T) {
 				TargetVector: geometry.Point64{X: 0, Y: 1, Z: 0},
 			},
 			tc: RuleTestCase{
-				Name: "Perfect match: front looks at +Y (cos 0° -> score 1.0)",
+				Name: "Perfect match: front looks at +Y (cos 0° -> violation 0.0)",
 				Subject: entity.TestEntity{
 					ID:      1,
 					Tags:    []int{tagTarget},
 					Facings: defaultFacings,
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 
@@ -85,7 +85,7 @@ func TestOrientationRule(t *testing.T) {
 				TargetVector: geometry.Point64{X: 1, Y: 0, Z: 0},
 			},
 			tc: RuleTestCase{
-				Name: "Looks perpendicularly: front looks at +X (cos 90° -> score 0.5)",
+				Name: "Looks perpendicularly: front looks at +X (cos 90° -> violation 0.5)",
 				Subject: entity.TestEntity{
 					ID:      1,
 					Tags:    []int{tagTarget},
@@ -103,13 +103,13 @@ func TestOrientationRule(t *testing.T) {
 				TargetVector: geometry.Point64{X: 0, Y: -1, Z: 0},
 			},
 			tc: RuleTestCase{
-				Name: "Looks at opposite direction: front looks at -Y (cos 180° -> score 0.0)",
+				Name: "Looks at opposite direction: front looks at -Y (cos 180° -> violation 1.0)",
 				Subject: entity.TestEntity{
 					ID:      1,
 					Tags:    []int{tagTarget},
 					Facings: defaultFacings,
 				},
-				Expected: 0.0,
+				Expected: 1.0,
 			},
 		},
 	}

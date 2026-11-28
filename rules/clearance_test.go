@@ -25,7 +25,7 @@ func TestClearanceRule(t *testing.T) {
 				Padding:  geometry.Point64{X: 5, Y: 5, Z: 5},
 			},
 			tc: RuleTestCase{
-				Name: "Subject does not match Target selector -> score 1.0",
+				Name: "Subject does not match Target selector -> violation 0.0",
 				Subject: entity.TestEntity{
 					ID:     1,
 					Anchor: geometry.Point64{X: 0, Y: 0, Z: 0},
@@ -39,7 +39,7 @@ func TestClearanceRule(t *testing.T) {
 						W:      2, H: 2, D: 2,
 					},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 		{
@@ -49,7 +49,7 @@ func TestClearanceRule(t *testing.T) {
 				Padding:  geometry.Point64{X: 5, Y: 5, Z: 5},
 			},
 			tc: RuleTestCase{
-				Name: "Obstacle is outside clearance zone -> score 1.0",
+				Name: "Obstacle is outside clearance zone -> violation 0.0",
 				Subject: entity.TestEntity{
 					ID:     1,
 					Anchor: geometry.Point64{X: 0, Y: 0, Z: 0},
@@ -62,7 +62,7 @@ func TestClearanceRule(t *testing.T) {
 						W:      2, H: 2, D: 2,
 					},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 		{
@@ -72,7 +72,7 @@ func TestClearanceRule(t *testing.T) {
 				Padding:  geometry.Point64{X: 5, Y: 5, Z: 5},
 			},
 			tc: RuleTestCase{
-				Name: "Obstacle touches boundary of clearance zone -> score 1.0",
+				Name: "Obstacle touches boundary of clearance zone -> violation 0.0",
 				Subject: entity.TestEntity{
 					ID:     1,
 					Anchor: geometry.Point64{X: 0, Y: 0, Z: 0},
@@ -85,7 +85,7 @@ func TestClearanceRule(t *testing.T) {
 						W:      2, H: 2, D: 2,
 					},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 		{
@@ -95,7 +95,7 @@ func TestClearanceRule(t *testing.T) {
 				Padding:  geometry.Point64{X: 5, Y: 5, Z: 5},
 			},
 			tc: RuleTestCase{
-				Name: "Obstacle protrudes into clearance zone by 2 units -> score 1/(2+1) = 0.3333...",
+				Name: "Obstacle protrudes into clearance zone by 2 units -> violation 2.0",
 				Subject: entity.TestEntity{
 					ID:     1,
 					Anchor: geometry.Point64{X: 0, Y: 0, Z: 0},
@@ -108,7 +108,7 @@ func TestClearanceRule(t *testing.T) {
 						W:      2, H: 2, D: 2,
 					},
 				},
-				Expected: 1.0 / 3.0,
+				Expected: 2.0,
 			},
 		},
 		{
@@ -132,7 +132,7 @@ func TestClearanceRule(t *testing.T) {
 						Tags: []int{tagC},
 					},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 		{
@@ -155,7 +155,7 @@ func TestClearanceRule(t *testing.T) {
 						W:      2, H: 2, D: 2,
 					},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 		},
 	}

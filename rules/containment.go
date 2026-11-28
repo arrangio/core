@@ -14,7 +14,7 @@ type ContainmentRule struct {
 
 func (r *ContainmentRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(subject) {
-		return 1.0
+		return 0.0
 	}
 
 	subMin, subMax := subject.WorldBounds()
@@ -44,11 +44,10 @@ func (r *ContainmentRule) Evaluate(subject *entity.Entity, ctx *RuleContext) flo
 	}
 
 	if diff <= 0 {
-		return 1.0
+		return 0.0
 	}
 
-	// divide 1.0 by how much object is outside given cube
-	return 1.0 / (float64(diff) + 1)
+	return float64(diff)
 }
 
 func (r *ContainmentRule) ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum {

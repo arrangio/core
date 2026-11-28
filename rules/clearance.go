@@ -25,7 +25,7 @@ func (r *ClearanceRule) MaxInfluenceRadius() int64 {
 
 func (r *ClearanceRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(subject) {
-		return 1.0
+		return 0.0
 	}
 
 	subMin, subMax := subject.WorldBounds()
@@ -44,7 +44,7 @@ func (r *ClearanceRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float
 
 	neighbors := ctx.EntityGrid.QueryBuf(clearanceMin, clearanceMax, ctx.EntityQCtx)
 
-	var maxPenetration int64
+	var violation float64
 
 	for _, neighbor := range neighbors {
 		if neighbor.ID == subject.ID || !r.Obstacle.Matches(neighbor) {
@@ -60,15 +60,11 @@ func (r *ClearanceRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float
 		// overlap in 3D occurs is if only all three axes overlap
 		if penX > 0 && penY > 0 && penZ > 0 {
 			minPen := min(penX, penY, penZ)
-			maxPenetration = max(maxPenetration, minPen)
+			violation += float64(minPen)
 		}
 	}
 
-	if maxPenetration <= 0 {
-		return 1.0
-	}
-
-	return 1.0 / (float64(maxPenetration) + 1.0)
+	return violation
 }
 
 func (r *ClearanceRule) ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum {

@@ -7,7 +7,7 @@ import (
 )
 
 // ZoneExclusionRule prevents objects matching `Target` from entering zones matching `Zone`.
-// Returns 0.0 if subject collides with a matching zone, 1.0 otherwise.
+// Returns 0.0 if satisfied, or the sum of overlap depths with colliding zones.
 type ZoneExclusionRule struct {
 	Target Selector
 	Zone   Selector
@@ -15,27 +15,30 @@ type ZoneExclusionRule struct {
 
 func (r *ZoneExclusionRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(subject) {
-		return 1.0
+		return 0.0
 	}
-	// foolproof -- if no zone grid defined, return 1.0 instead of panicking
+	// foolproof -- if no zone grid defined, return 0.0 instead of panicking
 	if ctx.ZoneGrid == nil {
-		return 1.0
+		return 0.0
 	}
 
 	sMin, sMax := subject.WorldBounds()
 
 	zones := ctx.ZoneGrid.QueryBuf(sMin, sMax, ctx.ZoneQCtx)
+	subFp := subject.AsFootprint()
+	var violation float64
 
 	for _, z := range zones {
 		if !r.Zone.MatchesZone(z) {
 			continue
 		}
-		subFp := subject.AsFootprint()
 		if collision.CheckCollision(&subFp, &z.Footprint) {
-			return 0.0
+			zMin, zMax := z.WorldBounds()
+			depth := CalculateOverlapDepth(sMin, sMax, zMin, zMax)
+			violation += max(1.0, float64(depth))
 		}
 	}
-	return 1.0
+	return violation
 }
 
 func (r *ZoneExclusionRule) ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum {

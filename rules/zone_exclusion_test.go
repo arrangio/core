@@ -22,43 +22,51 @@ func TestZoneExclusionRule(t *testing.T) {
 
 		tests := []RuleTestCase{
 			{
-				Name:    "No zones in grid -> 1.0",
+				Name:    "No zones in grid -> 0.0",
 				Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 				Zones:   []zones.TestZone{},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 			{
-				Name:    "Subject outside zone (separated) -> 1.0",
+				Name:    "Subject outside zone (separated) -> 0.0",
 				Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 				Zones: []zones.TestZone{
 					{ID: 10, Anchor: geometry.Point64{X: 5, Y: 0, Z: 0}, W: 3, H: 3, D: 3},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 			{
-				Name:    "Subject touching zone boundary (no overlap) -> 1.0",
+				Name:    "Subject touching zone boundary (no overlap) -> 0.0",
 				Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
 				Zones: []zones.TestZone{
 					{ID: 10, Anchor: geometry.Point64{X: 2, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
 				},
-				Expected: 1.0,
+				Expected: 0.0,
 			},
 			{
-				Name:    "Subject overlaps zone -> 0.0",
+				Name:    "Subject overlaps zone (depth 1) -> 1.0",
 				Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 				Zones: []zones.TestZone{
 					{ID: 10, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 3, H: 3, D: 3},
 				},
-				Expected: 0.0,
+				Expected: 1.0,
 			},
 			{
-				Name:    "Multiple zones: only one overlaps -> 0.0",
+				Name:    "Deep overlap with zone (depth 2 > shallow 1) -> 2.0",
+				Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 3, H: 3, D: 3},
+				Zones: []zones.TestZone{
+					{ID: 10, Anchor: geometry.Point64{X: 1, Y: 0, Z: 0}, W: 3, H: 3, D: 3},
+				},
+				Expected: 2.0,
+			},
+			{
+				Name:    "Multiple zones: only one overlaps -> 1.0",
 				Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 				Zones: []zones.TestZone{
 					{ID: 10, Anchor: geometry.Point64{X: 50, Y: 50, Z: 50}, W: 3, H: 3, D: 3}, // far away
 					{ID: 11, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 3, H: 3, D: 3},   // overlaps
 				},
-				Expected: 0.0,
+				Expected: 1.0,
 			},
 		}
 
@@ -78,12 +86,12 @@ func TestZoneExclusionRule(t *testing.T) {
 					Zone:   rules.Selector{MatchAny: true},
 				},
 				tc: RuleTestCase{
-					Name:    "Subject tag mismatch -> ignore rule (score 1.0)",
+					Name:    "Subject tag mismatch -> ignore rule (violation 0.0)",
 					Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, Tags: []int{tagB}},
 					Zones: []zones.TestZone{
 						{ID: 10, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 3, H: 3, D: 3},
 					},
-					Expected: 1.0,
+					Expected: 0.0,
 				},
 			},
 			{
@@ -92,12 +100,12 @@ func TestZoneExclusionRule(t *testing.T) {
 					Zone:   rules.Selector{Mask: tags.NewMask().With(tagA)},
 				},
 				tc: RuleTestCase{
-					Name:    "Zone tag mismatch -> ignore zone (score 1.0)",
+					Name:    "Zone tag mismatch -> ignore zone (violation 0.0)",
 					Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 					Zones: []zones.TestZone{
 						{ID: 10, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 3, H: 3, D: 3, Tags: []int{tagB}},
 					},
-					Expected: 1.0,
+					Expected: 0.0,
 				},
 			},
 			{
@@ -106,12 +114,12 @@ func TestZoneExclusionRule(t *testing.T) {
 					Zone:   rules.Selector{Mask: tags.NewMask().With(tagA)},
 				},
 				tc: RuleTestCase{
-					Name:    "Zone tag match -> collision detected (score 0.0)",
+					Name:    "Zone tag match -> collision detected (violation 1.0)",
 					Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 					Zones: []zones.TestZone{
 						{ID: 10, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 3, H: 3, D: 3, Tags: []int{tagA}},
 					},
-					Expected: 0.0,
+					Expected: 1.0,
 				},
 			},
 			{
@@ -120,12 +128,12 @@ func TestZoneExclusionRule(t *testing.T) {
 					Zone:   rules.Selector{TargetID: 42},
 				},
 				tc: RuleTestCase{
-					Name:    "Zone TargetID match -> collision detected (score 0.0)",
+					Name:    "Zone TargetID match -> collision detected (violation 1.0)",
 					Subject: entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}},
 					Zones: []zones.TestZone{
 						{ID: 42, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 3, H: 3, D: 3},
 					},
-					Expected: 0.0,
+					Expected: 1.0,
 				},
 			},
 		}

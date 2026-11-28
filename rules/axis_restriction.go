@@ -23,7 +23,7 @@ type AxisRestrictionRule struct {
 
 func (r *AxisRestrictionRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(subject) {
-		return 1.0
+		return 0.0
 	}
 
 	var val int64
@@ -55,11 +55,9 @@ func (r *AxisRestrictionRule) Evaluate(subject *entity.Entity, ctx *RuleContext)
 	}
 
 	if matched {
-		return 1.0
+		return 0.0
 	}
 
-	// return smooth gradient penalty [0.0; 1.0] if rule is not matched
-	// provide directional signal to solver, guiding mutation
 	var diff int64
 	switch r.Op {
 	case OpEq:
@@ -69,7 +67,7 @@ func (r *AxisRestrictionRule) Evaluate(subject *entity.Entity, ctx *RuleContext)
 			diff = r.Ref - val
 		}
 	case OpNot:
-		return 0.5
+		return 1.0
 	case OpLt:
 		diff = val - (r.Ref - 1)
 	case OpLe:
@@ -84,12 +82,7 @@ func (r *AxisRestrictionRule) Evaluate(subject *entity.Entity, ctx *RuleContext)
 		return 0.0
 	}
 
-	// divide by (diff+1) to protect against division-by-zero errors
-	// non-linear fractional penalty, even small `diff` is crucial:
-	// diff=0	->	return 1 (object is at the boundary)
-	// diff=1	->	return 0.5 (object is one cell away from boundary)
-	// ...
-	return 1.0 / float64(diff+1)
+	return float64(diff)
 }
 
 func (r *AxisRestrictionRule) ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum {
