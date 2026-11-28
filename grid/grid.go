@@ -124,19 +124,21 @@ func (g *Grid[T]) maxBoundsToCell(minPt, maxPt geometry.Point64) (cx, cy, cz int
 	return g.worldToCell(mx, my, mz)
 }
 
-func part1By1(n uint32) uint32 {
-	n &= 0x0000ffff
-	n = (n ^ (n << 8)) & 0x00ff00ff
-	n = (n ^ (n << 4)) & 0x0f0f0f0f
-	n = (n ^ (n << 2)) & 0x33333333
-	n = (n ^ (n << 1)) & 0x55555555
+func part1By2(n uint64) uint64 {
+	n &= 0x1fffff
+	n = (n | n<<32) & 0x1f00000000ffff
+	n = (n | n<<16) & 0x1f0000ff0000ff
+	n = (n | n<<8) & 0x100f00f00f00f00f
+	n = (n | n<<4) & 0x10c30c30c30c30c3
+	n = (n | n<<2) & 0x1249249249249249
 	return n
 }
 
-func (g *Grid[T]) MortonKey(wx, wy int64) uint64 {
-	cx := uint32(max(0, (wx-g.originX)>>g.shiftBits)) // #nosec G115 - safe: values are clamped to [0, 0xffff]
-	cy := uint32(max(0, (wy-g.originY)>>g.shiftBits)) // #nosec G115 - safe: values are clamped to [0, 0xffff]
-	return (uint64(part1By1(cy)) << 1) | uint64(part1By1(cx))
+func (g *Grid[T]) MortonKey(wx, wy, wz int64) uint64 {
+	cx := uint64(min(0x1fffff, max(0, (wx-g.originX)>>g.shiftBits)))
+	cy := uint64(min(0x1fffff, max(0, (wy-g.originY)>>g.shiftBits)))
+	cz := uint64(min(0x1fffff, max(0, (wz-g.originZ)>>g.shiftBits)))
+	return (part1By2(cz) << 2) | (part1By2(cy) << 1) | part1By2(cx)
 }
 
 func (g *Grid[T]) cellInBounds(minX, minY, minZ, maxX, maxY, maxZ int64) bool {

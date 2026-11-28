@@ -138,7 +138,7 @@ func NewForceSolver(state *State, cfg ForceSolverConfig) *ForceSolver {
 		for i, e := range state.Entities {
 			minB, _ := e.WorldBounds()
 			items[i] = sortItem{
-				key: state.EntityGrid.MortonKey(minB.X, minB.Y),
+				key: state.EntityGrid.MortonKey(minB.X, minB.Y, minB.Z),
 				idx: int32(i),
 			}
 		}
