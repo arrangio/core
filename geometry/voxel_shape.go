@@ -1,8 +1,15 @@
 package geometry
 
-import "math"
+import (
+	"cmp"
+	"math"
+	"slices"
+)
+
+const maxDenseVoxels = 16_000_000 // ~2 MB bitset cap before switching to sparse binary search
 
 // VoxelShape -- specified by list of points
+// Local coordinates should stay within [math.MinInt16, math.MaxInt16-1] for exact half-open [min, max) bounds
 type VoxelShape struct {
 	points    []Point  // store it for faster `ForEachPoint`
 	bitset    []uint64 // for O(1) `Contains` function (1 bit = 1 voxel)
@@ -56,29 +63,35 @@ func NewVoxelShape(points []Point) *VoxelShape {
 	h := int(max.Y) - int(min.Y) + 1
 	d := int(max.Z) - int(min.Z) + 1
 
-	strideY := w
-	strideZ := w * h
-	totalBits := int64(strideZ) * int64(d)
-
-	// (totalBits + 63) >> 6 = ceil(totalBits / 64)
-	bitset := make([]uint64, (totalBits+63)>>6)
-
-	for _, p := range points {
-		// offset relative to minBounds to shift coordinates into [0, size)
-		dx := int(p.X - min.X)
-		dy := int(p.Y - min.Y)
-		dz := int(p.Z - min.Z)
-
-		idx := dz*strideZ + dy*strideY + dx
-
-		// idx >> 6 -- index of a uint64-bucket in a slice
-		// idx & 63 -- bit in a uint64-bucket
-		bitset[idx>>6] |= 1 << (idx & 63)
-	}
-
 	// make a copy of the points slice to prevent external mutation
 	pointsCopy := make([]Point, len(points))
 	copy(pointsCopy, points)
+
+	totalBits := int64(w) * int64(h) * int64(d)
+
+	var bitset []uint64
+	var strideY, strideZ int
+	if totalBits <= maxDenseVoxels {
+		strideY = w
+		strideZ = w * h
+		// (totalBits + 63) >> 6 = ceil(totalBits / 64)
+		bitset = make([]uint64, (totalBits+63)>>6)
+
+		for _, p := range pointsCopy {
+			// widen to int before subtraction to avoid int16 overflow across large spans
+			dx := int(p.X) - int(min.X)
+			dy := int(p.Y) - int(min.Y)
+			dz := int(p.Z) - int(min.Z)
+
+			idx := dz*strideZ + dy*strideY + dx
+
+			// idx >> 6 -- index of a uint64-bucket in a slice
+			// idx & 63 -- bit in a uint64-bucket
+			bitset[idx>>6] |= 1 << (idx & 63)
+		}
+	} else {
+		slices.SortFunc(pointsCopy, cmpPoint)
+	}
 
 	maxBounds := Point{
 		X: satInc(max.X),
@@ -99,6 +112,16 @@ func NewVoxelShape(points []Point) *VoxelShape {
 	}
 }
 
+func cmpPoint(a, b Point) int {
+	if a.Z != b.Z {
+		return cmp.Compare(a.Z, b.Z)
+	}
+	if a.Y != b.Y {
+		return cmp.Compare(a.Y, b.Y)
+	}
+	return cmp.Compare(a.X, b.X)
+}
+
 func (v *VoxelShape) Contains(lx, ly, lz int16) bool {
 	dx := int(lx) - int(v.minBounds.X)
 	dy := int(ly) - int(v.minBounds.Y)
@@ -108,6 +131,11 @@ func (v *VoxelShape) Contains(lx, ly, lz int16) bool {
 		dy < 0 || dy >= v.h ||
 		dz < 0 || dz >= v.d {
 		return false
+	}
+
+	if v.bitset == nil {
+		_, found := slices.BinarySearchFunc(v.points, Point{X: lx, Y: ly, Z: lz}, cmpPoint)
+		return found
 	}
 
 	idx := dz*v.strideZ + dy*v.strideY + dx
