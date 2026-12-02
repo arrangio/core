@@ -55,9 +55,29 @@ func (r *NoCollisionRule) ComputeForce(subject *entity.Entity, forceCtx *ForceCo
 	} else {
 		subMin, subMax = subject.WorldBounds()
 	}
+	subFp := subject.AsFootprint()
+	_, subIsBox := subFp.Shape.(geometry.Box)
+	if !subIsBox {
+		_, subIsBox = subFp.Shape.(*geometry.Box)
+	}
 	for i, neighbor := range forceCtx.Neighbors {
 		if subject.ID == neighbor.ID || !r.Obstacle.Matches(neighbor) {
 			continue
+		}
+		if !subIsBox {
+			nFp := neighbor.AsFootprint()
+			if !collision.CheckCollision(&subFp, &nFp) {
+				continue
+			}
+		} else {
+			nFp := neighbor.AsFootprint()
+			_, nIsBox := nFp.Shape.(geometry.Box)
+			if !nIsBox {
+				_, nIsBox = nFp.Shape.(*geometry.Box)
+			}
+			if !nIsBox && !collision.CheckCollision(&subFp, &nFp) {
+				continue
+			}
 		}
 		var nMin, nMax geometry.Point64
 		if forceCtx != nil && i < len(forceCtx.NeighborMin) {
@@ -65,7 +85,8 @@ func (r *NoCollisionRule) ComputeForce(subject *entity.Entity, forceCtx *ForceCo
 		} else {
 			nMin, nMax = neighbor.WorldBounds()
 		}
-		dx, dy, dz := CalculateRepulsion(subMin, subMax, nMin, nMax, subject.GetID(), neighbor.GetID())
+		twoSided := neighbor.Def == nil || !neighbor.Def.IsStatic
+		dx, dy, dz := CalculateRepulsion(subMin, subMax, nMin, nMax, subject.GetID(), neighbor.GetID(), twoSided)
 		accum.DX += dx
 		accum.DY += dy
 		accum.DZ += dz

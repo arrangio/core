@@ -76,7 +76,7 @@ func AbsI64(v int64) int64 {
 	return v
 }
 
-func CalculateRepulsion(subMin, subMax, nMin, nMax geometry.Point64, subID, nID uint64) (dx, dy, dz int64) {
+func CalculateRepulsion(subMin, subMax, nMin, nMax geometry.Point64, subID, nID uint64, twoSided bool) (dx, dy, dz int64) {
 	overlapX := CalculateAxisOverlap(subMin.X, subMax.X, nMin.X, nMax.X)
 	if overlapX <= 0 {
 		return 0, 0, 0
@@ -94,26 +94,30 @@ func CalculateRepulsion(subMin, subMax, nMin, nMax geometry.Point64, subID, nID 
 	subMidY, nMidY := subMin.Y+subMax.Y, nMin.Y+nMax.Y
 	subMidZ, nMidZ := subMin.Z+subMax.Z, nMin.Z+nMax.Z
 
-	minOverlap := min(overlapX, min(overlapY, overlapZ))
+	bestOverlap := min(overlapX, min(overlapY, overlapZ))
+	disp := bestOverlap
+	if twoSided && disp > 1 {
+		disp = (disp + 1) / 2
+	}
 
-	switch minOverlap {
+	switch bestOverlap {
 	case overlapX:
 		if subMidX > nMidX || (subMidX == nMidX && subID > nID) {
-			dx = overlapX
+			dx = disp
 		} else {
-			dx = -overlapX
+			dx = -disp
 		}
 	case overlapY:
 		if subMidY > nMidY || (subMidY == nMidY && subID > nID) {
-			dy = overlapY
+			dy = disp
 		} else {
-			dy = -overlapY
+			dy = -disp
 		}
 	case overlapZ:
 		if subMidZ > nMidZ || (subMidZ == nMidZ && subID > nID) {
-			dz = overlapZ
+			dz = disp
 		} else {
-			dz = -overlapZ
+			dz = -disp
 		}
 	}
 

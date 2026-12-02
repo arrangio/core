@@ -60,7 +60,7 @@ func (r *ZoneExclusionRule) ComputeForce(subject *entity.Entity, forceCtx *Force
 		}
 
 		zMin, zMax := z.WorldBounds()
-		dx, dy, dz := CalculateRepulsion(subMin, subMax, zMin, zMax, subject.GetID(), z.GetID())
+		dx, dy, dz := CalculateRepulsion(subMin, subMax, zMin, zMax, subject.GetID(), z.GetID(), false)
 		accum.DX += dx
 		accum.DY += dy
 		accum.DZ += dz

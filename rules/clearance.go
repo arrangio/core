@@ -95,7 +95,8 @@ func (r *ClearanceRule) ComputeForce(subject *entity.Entity, forceCtx *ForceCont
 		} else {
 			nMin, nMax = neighbor.WorldBounds()
 		}
-		dx, dy, dz := CalculateRepulsion(subMin, subMax, nMin, nMax, subject.GetID(), neighbor.GetID())
+		twoSided := neighbor.Def == nil || !neighbor.Def.IsStatic
+		dx, dy, dz := CalculateRepulsion(subMin, subMax, nMin, nMax, subject.GetID(), neighbor.GetID(), twoSided)
 		accum.DX += dx
 		accum.DY += dy
 		accum.DZ += dz
