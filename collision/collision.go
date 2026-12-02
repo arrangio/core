@@ -92,15 +92,7 @@ func CheckCollision(a, b *geometry.Footprint) bool {
 		// it is GUARANTEED to be inside b! We just need to check if it's in a.
 		switch aShape := a.Shape.(type) {
 		case *geometry.VoxelShape:
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				for y := localAMinY; y < localAMaxY; y++ {
-					for x := localAMinX; x < localAMaxX; x++ {
-						if aShape.Contains(x, y, z) {
-							return true
-						}
-					}
-				}
-			}
+			return voxelOverlapsLocalBounds(aShape, localAMinX, localAMinY, localAMinZ, localAMaxX, localAMaxY, localAMaxZ)
 		case *geometry.RotatedShape:
 			for z := localAMinZ; z < localAMaxZ; z++ {
 				for y := localAMinY; y < localAMaxY; y++ {
@@ -124,30 +116,9 @@ func CheckCollision(a, b *geometry.Footprint) bool {
 		}
 	case *geometry.VoxelShape:
 		switch aShape := a.Shape.(type) {
-		case *geometry.Box:
+		case *geometry.Box, geometry.Box:
 			// a is a box, so any point in the intersection is guaranteed to be in a.
-			// Just check b!
-			for z := localBMinZ; z < localBMaxZ; z++ {
-				for y := localBMinY; y < localBMaxY; y++ {
-					for x := localBMinX; x < localBMaxX; x++ {
-						if bShape.Contains(x, y, z) {
-							return true
-						}
-					}
-				}
-			}
-		case geometry.Box:
-			// a is a box, so any point in the intersection is guaranteed to be in a.
-			// Just check b!
-			for z := localBMinZ; z < localBMaxZ; z++ {
-				for y := localBMinY; y < localBMaxY; y++ {
-					for x := localBMinX; x < localBMaxX; x++ {
-						if bShape.Contains(x, y, z) {
-							return true
-						}
-					}
-				}
-			}
+			return voxelOverlapsLocalBounds(bShape, localBMinX, localBMinY, localBMinZ, localBMaxX, localBMaxY, localBMaxZ)
 		case *geometry.VoxelShape:
 			bz := localBMinZ
 			for z := localAMinZ; z < localAMaxZ; z++ {
@@ -384,4 +355,32 @@ func isPureBox(s geometry.Shape) bool {
 	default:
 		return false
 	}
+}
+
+func voxelOverlapsLocalBounds(vs *geometry.VoxelShape, minX, minY, minZ, maxX, maxY, maxZ int16) bool {
+	volInter := int64(maxX-minX) * int64(maxY-minY) * int64(maxZ-minZ)
+	if volInter < int64(vs.PointCount()) {
+		for z := minZ; z < maxZ; z++ {
+			for y := minY; y < maxY; y++ {
+				for x := minX; x < maxX; x++ {
+					if vs.Contains(x, y, z) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+
+	hit := false
+	vs.ForEachPoint(func(p geometry.Point) bool {
+		if p.X >= minX && p.X < maxX &&
+			p.Y >= minY && p.Y < maxY &&
+			p.Z >= minZ && p.Z < maxZ {
+			hit = true
+			return false
+		}
+		return true
+	})
+	return hit
 }

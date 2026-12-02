@@ -157,3 +157,7 @@ func (v *VoxelShape) ForEachPoint(fn func(p Point) bool) {
 		}
 	}
 }
+
+func (v *VoxelShape) PointCount() int {
+	return len(v.points)
+}
