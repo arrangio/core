@@ -28,10 +28,6 @@ type MoveGenerator struct {
 	weights     MoveWeights
 	totalWeight int
 
-	shiftMove    ShiftMove
-	teleportMove TeleportMove
-	rotationMove RotationMove
-
 	minX, maxX int64
 	minY, maxY int64
 	minZ, maxZ int64
@@ -52,28 +48,42 @@ func NewMoveGenerator(seed int64, min, max geometry.Point64, weights MoveWeights
 }
 
 func (g *MoveGenerator) GenerateShift(target *entity.Entity, dx, dy, dz int64) Move {
-	g.shiftMove.Target = target
-	g.shiftMove.OldAnchor = target.State.Anchor
-	g.shiftMove.NewAnchor = geometry.Point64{
-		X: target.State.Anchor.X + dx,
-		Y: target.State.Anchor.Y + dy,
-		Z: target.State.Anchor.Z + dz,
+	return &ShiftMove{
+		Target:    target,
+		OldAnchor: target.State.Anchor,
+		NewAnchor: geometry.Point64{
+			X: target.State.Anchor.X + dx,
+			Y: target.State.Anchor.Y + dy,
+			Z: target.State.Anchor.Z + dz,
+		},
 	}
-	return &g.shiftMove
 }
 
 func (g *MoveGenerator) GenerateTeleport(target *entity.Entity, newAnchor geometry.Point64) Move {
-	g.teleportMove.Target = target
-	g.teleportMove.OldAnchor = target.State.Anchor
-	g.teleportMove.NewAnchor = newAnchor
-	return &g.teleportMove
+	return &TeleportMove{
+		Target:    target,
+		OldAnchor: target.State.Anchor,
+		NewAnchor: newAnchor,
+	}
 }
 
 func (g *MoveGenerator) GenerateRotation(target *entity.Entity, newRot uint8) Move {
-	g.rotationMove.Target = target
-	g.rotationMove.OldRot = target.GetRotation()
-	g.rotationMove.NewRot = newRot
-	return &g.rotationMove
+	return &RotationMove{
+		Target: target,
+		OldRot: target.GetRotation(),
+		NewRot: newRot,
+	}
+}
+
+func (g *MoveGenerator) randomShiftDelta() (dx, dy, dz int64) {
+	idx := g.rnd.Intn(26)
+	if idx >= 13 { // skip (0, 0, 0)
+		idx++
+	}
+	dx = int64(idx%3) - 1
+	dy = int64((idx/3)%3) - 1
+	dz = int64(idx/9) - 1
+	return dx, dy, dz
 }
 
 func (g *MoveGenerator) NextRandom(state *State) Move {
@@ -86,12 +96,7 @@ func (g *MoveGenerator) NextRandom(state *State) Move {
 
 	// Roulette wheel selection
 	if val < g.weights.ShiftWeight {
-		dx := int64(g.rnd.Intn(3) - 1)
-		dy := int64(g.rnd.Intn(3) - 1)
-		dz := int64(g.rnd.Intn(3) - 1)
-		if dx == 0 && dy == 0 && dz == 0 {
-			dx = 1
-		}
+		dx, dy, dz := g.randomShiftDelta()
 		return g.GenerateShift(target, dx, dy, dz)
 	}
 	val -= g.weights.ShiftWeight
@@ -106,10 +111,15 @@ func (g *MoveGenerator) NextRandom(state *State) Move {
 	}
 
 	if !target.Def.CanRotate {
-		return g.GenerateShift(target, 1, 0, 0)
+		dx, dy, dz := g.randomShiftDelta()
+		return g.GenerateShift(target, dx, dy, dz)
 	}
 
-	newRot := uint8(g.rnd.Intn(24)) // #nosec G115 -- rotation angle is in [0, 23], not overflowing uint8
+	oldRot := target.GetRotation()
+	newRot := uint8(g.rnd.Intn(23)) // #nosec G115 -- [0, 22]
+	if newRot >= oldRot {
+		newRot++
+	}
 	return g.GenerateRotation(target, newRot)
 }
 
