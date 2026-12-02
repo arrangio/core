@@ -51,6 +51,7 @@ type ForceSolverConfig struct {
 	MaxReheats    int
 	JitterAmount  float64
 	NumWorkers    int
+	Seed          int64
 	OnStep        func(StepInfo)
 }
 
@@ -136,9 +137,13 @@ func NewForceSolver(state *State, cfg ForceSolverConfig) *ForceSolver {
 		}
 		items := make([]sortItem, n)
 		for i, e := range state.Entities {
-			minB, _ := e.WorldBounds()
+			var key uint64
+			if e != nil {
+				minB, _ := e.WorldBounds()
+				key = state.EntityGrid.MortonKey(minB.X, minB.Y, minB.Z)
+			}
 			items[i] = sortItem{
-				key: state.EntityGrid.MortonKey(minB.X, minB.Y, minB.Z),
+				key: key,
 				idx: int32(i),
 			}
 		}
@@ -165,8 +170,11 @@ func NewForceSolver(state *State, cfg ForceSolverConfig) *ForceSolver {
 	anchorY := make([]int64, n)
 	anchorZ := make([]int64, n)
 	for i, e := range entities {
+		if e == nil {
+			continue
+		}
 		boundsMin[i], boundsMax[i] = e.WorldBounds()
-		if e != nil && e.State != nil {
+		if e.State != nil {
 			anchorX[i] = e.State.Anchor.X
 			anchorY[i] = e.State.Anchor.Y
 			anchorZ[i] = e.State.Anchor.Z
@@ -203,7 +211,11 @@ func NewForceSolver(state *State, cfg ForceSolverConfig) *ForceSolver {
 		chunkSize = maxChunkSize
 	}
 
-	rng := rand.New(rand.NewSource(time.Now().UnixNano())) // #nosec G404
+	seed := cfg.Seed
+	if seed == 0 {
+		seed = time.Now().UnixNano()
+	}
+	rng := rand.New(rand.NewSource(seed)) // #nosec G404
 
 	s := &ForceSolver{
 		State:        state,
