@@ -60,7 +60,7 @@ func (m RotationMask) Nth(n int) (uint8, bool) {
 	if x == 0 {
 		return 0, false
 	}
-	return uint8(bits.TrailingZeros32(uint32(x))), true
+	return uint8(bits.TrailingZeros32(uint32(x))), true // #nosec G115 -- no more than 32 ones
 }
 
 func (m RotationMask) Without(rot uint8) RotationMask {
