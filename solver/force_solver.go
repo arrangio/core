@@ -76,32 +76,32 @@ type solverWorker struct {
 }
 
 type ForceSolver struct {
-	State        *State
-	Config       ForceSolverConfig
-	entities     []*entity.Entity
-	canRotate    []bool
-	anchorX      []int64
-	anchorY      []int64
-	anchorZ      []int64
-	forces       []rules.ForceAccum
-	penalties    []int64
-	boundsMin    []geometry.Point64
-	boundsMax    []geometry.Point64
-	asleep       []atomic.Bool
-	idTable      []idIdxSlot
-	idMask       uint64
-	movedRecords []movedRecord
-	hasSleeping  bool
-	workerPhase  int
-	workers      []*solverWorker
-	numWorkers   int
-	chunkSize    int64
-	taskIndex    atomic.Int64
-	doneWg       sync.WaitGroup
-	rng          *rand.Rand
-	stopCh       chan struct{}
-	workerWg     sync.WaitGroup
-	closed       atomic.Bool
+	State         *State
+	Config        ForceSolverConfig
+	entities      []*entity.Entity
+	rotationMasks []geometry.RotationMask
+	anchorX       []int64
+	anchorY       []int64
+	anchorZ       []int64
+	forces        []rules.ForceAccum
+	penalties     []int64
+	boundsMin     []geometry.Point64
+	boundsMax     []geometry.Point64
+	asleep        []atomic.Bool
+	idTable       []idIdxSlot
+	idMask        uint64
+	movedRecords  []movedRecord
+	hasSleeping   bool
+	workerPhase   int
+	workers       []*solverWorker
+	numWorkers    int
+	chunkSize     int64
+	taskIndex     atomic.Int64
+	doneWg        sync.WaitGroup
+	rng           *rand.Rand
+	stopCh        chan struct{}
+	workerWg      sync.WaitGroup
+	closed        atomic.Bool
 }
 
 var _ Solver = (*ForceSolver)(nil)
@@ -129,7 +129,7 @@ func NewForceSolver(state *State, cfg ForceSolverConfig) *ForceSolver {
 	}
 
 	entities := make([]*entity.Entity, n)
-	canRotate := make([]bool, n)
+	rotationMasks := make([]geometry.RotationMask, n)
 	if state.EntityGrid != nil && n > 0 {
 		type sortItem struct {
 			key uint64
@@ -152,13 +152,13 @@ func NewForceSolver(state *State, cfg ForceSolverConfig) *ForceSolver {
 		})
 		for i, it := range items {
 			entities[i] = state.Entities[it.idx]
-			if len(state.canRotate) > int(it.idx) {
-				canRotate[i] = state.canRotate[it.idx]
+			if len(state.rotationMasks) > int(it.idx) {
+				rotationMasks[i] = state.rotationMasks[it.idx]
 			}
 		}
 	} else {
 		copy(entities, state.Entities)
-		copy(canRotate, state.canRotate)
+		copy(rotationMasks, state.rotationMasks)
 	}
 
 	forces := make([]rules.ForceAccum, n)
@@ -218,26 +218,26 @@ func NewForceSolver(state *State, cfg ForceSolverConfig) *ForceSolver {
 	rng := rand.New(rand.NewSource(seed)) // #nosec G404
 
 	s := &ForceSolver{
-		State:        state,
-		Config:       cfg,
-		entities:     entities,
-		canRotate:    canRotate,
-		anchorX:      anchorX,
-		anchorY:      anchorY,
-		anchorZ:      anchorZ,
-		forces:       forces,
-		penalties:    penalties,
-		boundsMin:    boundsMin,
-		boundsMax:    boundsMax,
-		asleep:       asleep,
-		idTable:      idTable,
-		idMask:       idMask,
-		movedRecords: make([]movedRecord, 0, n),
-		workers:      workers,
-		numWorkers:   workersCount,
-		chunkSize:    chunkSize,
-		rng:          rng,
-		stopCh:       make(chan struct{}),
+		State:         state,
+		Config:        cfg,
+		entities:      entities,
+		rotationMasks: rotationMasks,
+		anchorX:       anchorX,
+		anchorY:       anchorY,
+		anchorZ:       anchorZ,
+		forces:        forces,
+		penalties:     penalties,
+		boundsMin:     boundsMin,
+		boundsMax:     boundsMax,
+		asleep:        asleep,
+		idTable:       idTable,
+		idMask:        idMask,
+		movedRecords:  make([]movedRecord, 0, n),
+		workers:       workers,
+		numWorkers:    workersCount,
+		chunkSize:     chunkSize,
+		rng:           rng,
+		stopCh:        make(chan struct{}),
 	}
 
 	s.startWorkers()
@@ -348,7 +348,7 @@ func (s *ForceSolver) workerLoop(wCtx *solverWorker) {
 						total.DX += f.DX
 						total.DY += f.DY
 						total.DZ += f.DZ
-						if s.canRotate[j] && f.RotScore > total.RotScore {
+						if s.rotationMasks[j].CanRotate() && f.RotScore > total.RotScore {
 							total.RotScore = f.RotScore
 							total.BestRot = f.BestRot
 						}
@@ -420,7 +420,7 @@ func (s *ForceSolver) applyForces(alpha float64) (maxDisp int64, totalDisp int64
 		curMin, curMax := origMin, origMax
 		moved := false
 
-		if f.RotScore > 0 && s.canRotate[i] && f.BestRot != e.GetRotation() {
+		if f.RotScore > 0 && s.rotationMasks[i].CanRotate() && f.BestRot != e.GetRotation() {
 			e.SetRotation(f.BestRot)
 			newMin, newMax := e.WorldBounds()
 			s.State.EntityGrid.Move(e, curMin, curMax, newMin, newMax)

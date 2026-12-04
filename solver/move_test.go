@@ -115,8 +115,8 @@ func TestMoves(t *testing.T) {
 		{
 			Name: "RotationMove: apply and revert updates state and grid correctly",
 			Entities: []entity.TestEntity{
-				{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 10, H: 2, D: 2, CanRotate: true, Rotation: 0},
-				{ID: 2, Anchor: geometry.Point64{X: 5, Y: 0, Z: 0}, W: 2, H: 2, D: 2, CanRotate: true, Rotation: 0},
+				{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 10, H: 2, D: 2, RotationMask: (1 << 24) - 1, Rotation: 0},
+				{ID: 2, Anchor: geometry.Point64{X: 5, Y: 0, Z: 0}, W: 2, H: 2, D: 2, RotationMask: (1 << 24) - 1, Rotation: 0},
 			},
 			Rules: []rules.Rule{
 				&rules.NoCollisionRule{
@@ -162,7 +162,7 @@ func TestMoves(t *testing.T) {
 		{
 			Name: "RotationMove: preserves worldMin across all rotations and restores anchor on revert",
 			Entities: []entity.TestEntity{
-				{ID: 1, Anchor: geometry.Point64{X: 10, Y: 20, Z: 30}, W: 10, H: 4, D: 2, CanRotate: true, Rotation: 0},
+				{ID: 1, Anchor: geometry.Point64{X: 10, Y: 20, Z: 30}, W: 10, H: 4, D: 2, RotationMask: (1 << 24) - 1, Rotation: 0},
 			},
 			Rules: []rules.Rule{},
 			Run: func(t *testing.T, rig *TestRig) {
@@ -199,7 +199,7 @@ func TestMoves(t *testing.T) {
 }
 
 func TestMoveGenerator(t *testing.T) {
-	def := &entity.EntityDef{Shape: &geometry.Box{W: 2, H: 2, D: 2}, CanRotate: false}
+	def := &entity.EntityDef{Shape: &geometry.Box{W: 2, H: 2, D: 2}, RotationMask: geometry.RotNone}
 	e := entity.NewEntity(def, 1, rules.Selector{MatchAny: true}.Mask, geometry.Point64{X: 0, Y: 0, Z: 0})
 	state := &solver.State{Entities: []*entity.Entity{e}}
 	gen := solver.NewMoveGenerator(42, geometry.Point64{}, geometry.Point64{X: 10, Y: 10, Z: 10}, solver.DefaultMoveWeights)

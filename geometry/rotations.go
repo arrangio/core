@@ -2,8 +2,18 @@ package geometry
 
 import "math"
 
-// because we rotate only in 90--degree increments, the matrix cells
-// only contain -1, 0, 1
+// `RotationMatrix` is a 3x3 table of -1, 0, and 1 that rotates point in 90-degree steps
+// each row computes one new coordinate (row 0 = newX, row 1 = newY. row 2 = newZ)
+// and each col picks from an old coordinate (col 0 = oldX, col 1 = oldY, col 2 = oldZ)
+// every row has non-zero value (-1 or 1), which either keeps the same sign (+1) or flips it (-1)
+// and 0 means that old coordinate is ignored
+//
+//	 ex.: p = (3, 2, 5)
+//		and
+//	 m = [0, -1, 0] newX = -oldY
+//		 [1,  0, 0] newY = +oldX
+//		 [0,  0, 1] newZ = +oldZ
+//	 => newP = (-2, 3, 5)
 type RotationMatrix [3][3]int16
 
 // precomputed pool of all 24 valid 3D rotations

@@ -88,7 +88,7 @@ func (r *OrientationRule) ComputeForce(subject *entity.Entity, forceCtx *ForceCo
 		penalty := int64((1.0 - score) * float64(extent))
 		accum.Penalty = penalty
 
-		if subject.Def == nil || !subject.Def.CanRotate {
+		if subject.Def == nil || !subject.Def.RotationMask.CanRotate() {
 			return accum
 		}
 
@@ -99,7 +99,7 @@ func (r *OrientationRule) ComputeForce(subject *entity.Entity, forceCtx *ForceCo
 		// calculate `bestRot` functionally without mutating live entity state
 		for rot := uint8(0); rot < 24; rot++ {
 			wf, ok := subject.WorldFacingAt(r.Marker, rot)
-			if !ok {
+			if !ok || !subject.Def.RotationMask.Allows(rot) {
 				continue
 			}
 			s := r.scoreFacing(wf)

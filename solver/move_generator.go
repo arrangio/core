@@ -110,16 +110,14 @@ func (g *MoveGenerator) NextRandom(state *State) Move {
 		return g.GenerateTeleport(target, pt)
 	}
 
-	if !target.Def.CanRotate {
+	if !target.Def.RotationMask.CanRotate() {
 		dx, dy, dz := g.randomShiftDelta()
 		return g.GenerateShift(target, dx, dy, dz)
 	}
 
 	oldRot := target.GetRotation()
-	newRot := uint8(g.rnd.Intn(23)) // #nosec G115 -- [0, 22]
-	if newRot >= oldRot {
-		newRot++
-	}
+	avail := target.Def.RotationMask.Without(oldRot)
+	newRot, _ := avail.Nth(g.rnd.Intn(avail.Count()))
 	return g.GenerateRotation(target, newRot)
 }
 

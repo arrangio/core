@@ -7,14 +7,14 @@ import (
 
 // TestEntity is a "blank" for `buildTestEntity` function
 type TestEntity struct {
-	ID        uint64
-	IsStatic  bool
-	CanRotate bool
-	Anchor    geometry.Point64
-	Tags      []int // tags that would be assigned to this entity
-	Facings   *geometry.Facings
-	W, H, D   int16 // 1x1x1 by default
-	Rotation  uint8
+	ID           uint64
+	IsStatic     bool
+	RotationMask geometry.RotationMask
+	Anchor       geometry.Point64
+	Tags         []int // tags that would be assigned to this entity
+	Facings      *geometry.Facings
+	W, H, D      int16 // 1x1x1 by default
+	Rotation     uint8
 }
 
 // BuildTestEntity builds an `Entity` from `TestEntity`
@@ -35,7 +35,7 @@ func BuildTestEntity(cfg TestEntity) *Entity {
 		d = 1
 	}
 
-	def := NewEntityDef(cfg.IsStatic, cfg.CanRotate, nil, geometry.Box{W: w, H: h, D: d}, cfg.Facings)
+	def := NewEntityDef(cfg.IsStatic, cfg.RotationMask, nil, geometry.Box{W: w, H: h, D: d}, cfg.Facings)
 	e := NewEntity(def, cfg.ID, mask, cfg.Anchor)
 	if cfg.Rotation != 0 {
 		rot := cfg.Rotation

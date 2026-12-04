@@ -8,7 +8,7 @@ import (
 // EntityDef holds the immutable definition of an entity
 type EntityDef struct {
 	IsStatic      bool
-	CanRotate     bool
+	RotationMask  geometry.RotationMask
 	Props         []float64
 	Shape         geometry.Shape
 	Facings       *geometry.Facings
@@ -28,13 +28,13 @@ func (d *EntityDef) initRotatedBounds() {
 	d.boundsInit = true
 }
 
-func NewEntityDef(isStatic, canRotate bool, props []float64, shape geometry.Shape, facings *geometry.Facings) *EntityDef {
+func NewEntityDef(isStatic bool, rotationMask geometry.RotationMask, props []float64, shape geometry.Shape, facings *geometry.Facings) *EntityDef {
 	def := &EntityDef{
-		IsStatic:  isStatic,
-		CanRotate: canRotate,
-		Props:     props,
-		Shape:     shape,
-		Facings:   facings,
+		IsStatic:     isStatic,
+		RotationMask: rotationMask,
+		Props:        props,
+		Shape:        shape,
+		Facings:      facings,
 	}
 	def.initRotatedBounds()
 	return def
@@ -107,7 +107,7 @@ func (e *Entity) WorldFacingAt(marker string, rotation uint8) (geometry.Point64,
 		return geometry.Point64{}, false
 	}
 
-	if !e.Def.CanRotate {
+	if !e.Def.RotationMask.CanRotate() {
 		rotation = e.State.Rotation
 	}
 	fp := geometry.Footprint{
@@ -130,7 +130,7 @@ func (e *Entity) GetID() uint64 {
 }
 
 func (e *Entity) SetRotation(rotation uint8) {
-	if e.Def != nil && !e.Def.CanRotate {
+	if e.Def != nil && !e.Def.RotationMask.CanRotate() {
 		return
 	}
 

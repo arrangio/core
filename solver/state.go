@@ -2,6 +2,7 @@ package solver
 
 import (
 	"github.com/arrangio/core/entity"
+	"github.com/arrangio/core/geometry"
 	"github.com/arrangio/core/grid"
 	"github.com/arrangio/core/rules"
 	"github.com/arrangio/core/zones"
@@ -15,7 +16,7 @@ type State struct {
 	RuleCtx    *rules.RuleContext
 	MaxRadius  int64
 
-	canRotate []bool
+	rotationMasks []geometry.RotationMask
 }
 
 func NewState(
@@ -25,14 +26,14 @@ func NewState(
 	ruleSet []rules.Rule,
 ) *State {
 	var movable []*entity.Entity
-	var canRotate []bool
+	var rotationMasks []geometry.RotationMask
 
 	for _, e := range allEntities {
 		if e.Def.IsStatic {
 			continue
 		}
 		movable = append(movable, e)
-		canRotate = append(canRotate, e.Def.CanRotate)
+		rotationMasks = append(rotationMasks, e.Def.RotationMask)
 	}
 
 	maxRadius := int64(0)
@@ -56,7 +57,7 @@ func NewState(
 			EntityQCtx: grid.NewQueryContext[*entity.Entity](64),
 			ZoneQCtx:   grid.NewQueryContext[*zones.Zone](16),
 		},
-		MaxRadius: maxRadius,
-		canRotate: canRotate,
+		MaxRadius:     maxRadius,
+		rotationMasks: rotationMasks,
 	}
 }
