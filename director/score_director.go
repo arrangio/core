@@ -27,9 +27,9 @@ func NewScoreDirector(state *State) *ScoreDirector {
 func (sd *ScoreDirector) CalculateTotalScore() float64 {
 	totalScore := 0.0
 
-	for _, r := range sd.State.Rules {
+	for _, br := range sd.State.BoundRules {
 		for _, e := range sd.State.Entities {
-			totalScore += r.Evaluate(e, sd.State.RuleCtx)
+			totalScore += br.Rule.Evaluate(e, sd.State.RuleCtx)
 		}
 	}
 
@@ -54,8 +54,8 @@ func (sd *ScoreDirector) CalculateDelta(
 func (sd *ScoreDirector) evaluateList(entities []*entity.Entity) float64 {
 	score := 0.0
 	for _, e := range entities {
-		for _, r := range sd.State.Rules {
-			score += r.Evaluate(e, sd.State.RuleCtx)
+		for _, br := range sd.State.BoundRules {
+			score += br.Rule.Evaluate(e, sd.State.RuleCtx)
 		}
 	}
 	return score

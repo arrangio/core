@@ -13,11 +13,20 @@ type State struct {
 	EntityGrid *grid.Grid[*entity.Entity]
 	ZoneGrid   *grid.Grid[*zones.Zone]
 	Entities   []*entity.Entity   // only movable entities
-	Rules      []rules.Rule       // active rules evaluated for each movable entity
+	BoundRules []BoundRule        // active bound rules evaluated for each movable entity
 	RuleCtx    *rules.RuleContext // reusable query buffers passed into `Rule.Evaluate`
 	MaxRadius  int64              // largest `MaxInfluenceRadius` among all rules, used to expand neighbor search
 
 	rotationMasks []geometry.RotationMask // cached `Def.RotationMask` per entity in `Entities`
+}
+
+// `BindHard` wraps raw rules into mandatory `BoundRule` values with weight 1.0
+func BindHard(raw []rules.Rule) []BoundRule {
+	out := make([]BoundRule, len(raw))
+	for i, r := range raw {
+		out[i] = Hard(r)
+	}
+	return out
 }
 
 // `NewState` filters out static entities, computes `MaxRadius`, and initializes `RuleCtx`
@@ -25,7 +34,7 @@ func NewState(
 	eGrid *grid.Grid[*entity.Entity],
 	zGrid *grid.Grid[*zones.Zone],
 	allEntities []*entity.Entity,
-	ruleSet []rules.Rule,
+	ruleSet []BoundRule,
 ) *State {
 	var movable []*entity.Entity
 	var rotationMasks []geometry.RotationMask
@@ -39,8 +48,8 @@ func NewState(
 	}
 
 	maxRadius := int64(0)
-	for _, r := range ruleSet {
-		if rr, ok := r.(rules.RadiusRule); ok {
+	for _, br := range ruleSet {
+		if rr, ok := br.Rule.(rules.RadiusRule); ok {
 			rad := rr.MaxInfluenceRadius()
 			if rad > maxRadius {
 				maxRadius = rad
@@ -52,7 +61,7 @@ func NewState(
 		EntityGrid: eGrid,
 		ZoneGrid:   zGrid,
 		Entities:   movable,
-		Rules:      ruleSet,
+		BoundRules: ruleSet,
 		RuleCtx: &rules.RuleContext{
 			EntityGrid: eGrid,
 			ZoneGrid:   zGrid,

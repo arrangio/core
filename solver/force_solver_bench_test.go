@@ -113,7 +113,7 @@ func setupBenchmarkState(numObjects int, gridSize int64) (*director.State, []geo
 		},
 	}
 
-	state := director.NewState(entityGrid, nil, allEntities, ruleSet)
+	state := director.NewState(entityGrid, nil, allEntities, director.BindHard(ruleSet))
 	return state, initialAnchors
 }
 
@@ -274,7 +274,7 @@ func BenchmarkForceSolver_ZeroAllocs(b *testing.B) {
 		},
 	}
 
-	state := director.NewState(eg, nil, entities, ruleSet)
+	state := director.NewState(eg, nil, entities, director.BindHard(ruleSet))
 	cfg := solver.DefaultForceSolverConfig()
 	cfg.MaxIterations = 10
 

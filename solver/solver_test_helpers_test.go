@@ -61,7 +61,7 @@ func RunSolverTest(t *testing.T, tc SolverTestCase) {
 			zList = append(zList, z)
 		}
 
-		state := director.NewState(eg, zg, entities, tc.Rules)
+		state := director.NewState(eg, zg, entities, director.BindHard(tc.Rules))
 		sd := director.NewScoreDirector(state)
 
 		rig := &TestRig{

@@ -277,7 +277,7 @@ func (s *ForceSolver) workerLoop(wCtx *solverWorker) {
 	n := int64(len(entities))
 	rad := s.State.MaxRadius
 	hasZones := s.State.ZoneGrid != nil
-	rulesList := s.State.Rules
+	rulesList := s.State.BoundRules
 	chunkSize := s.chunkSize
 
 	for {
@@ -344,8 +344,8 @@ func (s *ForceSolver) workerLoop(wCtx *solverWorker) {
 
 					var total rules.ForceAccum
 					var rawPenalty int64
-					for _, r := range rulesList {
-						f := r.ComputeForce(e, &wCtx.fctx)
+					for _, br := range rulesList {
+						f := br.Rule.ComputeForce(e, &wCtx.fctx)
 						rawPenalty += f.Penalty
 						total.DX += f.DX
 						total.DY += f.DY
