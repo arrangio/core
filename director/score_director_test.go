@@ -1,9 +1,9 @@
 package director_test
 
 import (
-	"math"
 	"testing"
 
+	"github.com/arrangio/core/director"
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 	"github.com/arrangio/core/rules"
@@ -12,7 +12,7 @@ import (
 func TestScoreDirector(t *testing.T) {
 	tests := []DirectorTestCase{
 		{
-			Name: "TotalScore: fully colliding entities get 2.0",
+			Name: "TotalScore: fully colliding entities get 2 * ScoreScale",
 			Entities: []entity.TestEntity{
 				{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 1, H: 1, D: 1},
 				{ID: 2, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 1, H: 1, D: 1},
@@ -25,8 +25,9 @@ func TestScoreDirector(t *testing.T) {
 			},
 			Run: func(t *testing.T, rig *TestRig) {
 				score := rig.Director.CalculateTotalScore()
-				if score != 2.0 {
-					t.Errorf("expected total score 2.0, got %f", score)
+				want := director.Score{Hard: 2 * director.ScoreScale}
+				if score != want {
+					t.Errorf("expected total score %+v, got %+v", want, score)
 				}
 			},
 		},
@@ -49,8 +50,8 @@ func TestScoreDirector(t *testing.T) {
 			},
 			Run: func(t *testing.T, rig *TestRig) {
 				score := rig.Director.CalculateTotalScore()
-				if score <= 0.0 {
-					t.Errorf("expected positive violation due to clearance penalty, got %f", score)
+				if score.Hard <= 0 {
+					t.Errorf("expected positive Hard violation due to clearance penalty, got %+v", score)
 				}
 			},
 		},
@@ -82,13 +83,13 @@ func TestScoreDirector(t *testing.T) {
 
 				newTotalScore := rig.Director.CalculateTotalScore()
 
-				// e1 and e2 stop colliding (-1.0 each) -> delta should be -2.0
-				if math.Abs(delta-(-2.0)) > 1e-9 {
-					t.Errorf("expected delta -2.0, got %f", delta)
+				wantDelta := director.Score{Hard: -2 * director.ScoreScale}
+				if delta != wantDelta {
+					t.Errorf("expected delta %+v, got %+v", wantDelta, delta)
 				}
 
-				if math.Abs(delta-(newTotalScore-initialScore)) > 1e-9 {
-					t.Errorf("CalculateDelta = %f, but actual difference is %f", delta, newTotalScore-initialScore)
+				if delta != newTotalScore.Sub(initialScore) {
+					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
 				}
 			},
 		},
@@ -119,13 +120,13 @@ func TestScoreDirector(t *testing.T) {
 
 				newTotalScore := rig.Director.CalculateTotalScore()
 
-				// e1 and e2 start colliding (+2.0 depth each) -> delta should be 4.0
-				if math.Abs(delta-4.0) > 1e-9 {
-					t.Errorf("expected delta 4.0, got %f", delta)
+				wantDelta := director.Score{Hard: 4 * director.ScoreScale}
+				if delta != wantDelta {
+					t.Errorf("expected delta %+v, got %+v", wantDelta, delta)
 				}
 
-				if math.Abs(delta-(newTotalScore-initialScore)) > 1e-9 {
-					t.Errorf("CalculateDelta = %f, but actual difference is %f", delta, newTotalScore-initialScore)
+				if delta != newTotalScore.Sub(initialScore) {
+					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
 				}
 			},
 		},
@@ -156,12 +157,12 @@ func TestScoreDirector(t *testing.T) {
 				})
 
 				newTotalScore := rig.Director.CalculateTotalScore()
-				if math.Abs(delta-0.0) > 1e-9 {
-					t.Errorf("expected delta 0.0, got %f", delta)
+				if delta != (director.Score{}) {
+					t.Errorf("expected zero delta, got %+v", delta)
 				}
 
-				if math.Abs(delta-(newTotalScore-initialScore)) > 1e-9 {
-					t.Errorf("CalculateDelta = %f, but actual difference is %f", delta, newTotalScore-initialScore)
+				if delta != newTotalScore.Sub(initialScore) {
+					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
 				}
 			},
 		},
@@ -192,12 +193,13 @@ func TestScoreDirector(t *testing.T) {
 
 				newTotalScore := rig.Director.CalculateTotalScore()
 
-				if math.Abs(delta-(-2.0)) > 1e-9 {
-					t.Errorf("expected delta -2.0, got %f", delta)
+				wantDelta := director.Score{Hard: -2 * director.ScoreScale}
+				if delta != wantDelta {
+					t.Errorf("expected delta %+v, got %+v", wantDelta, delta)
 				}
 
-				if math.Abs(delta-(newTotalScore-initialScore)) > 1e-9 {
-					t.Errorf("CalculateDelta = %f, but actual difference is %f", delta, newTotalScore-initialScore)
+				if delta != newTotalScore.Sub(initialScore) {
+					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
 				}
 			},
 		},

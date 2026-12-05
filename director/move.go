@@ -5,9 +5,9 @@ import (
 	"github.com/arrangio/core/geometry"
 )
 
-// `Move` represents a reversible change to an entity state
+// `Move` is a legacy pointer-based move interface kept during migration to `MoveOp`
 type Move interface {
-	Apply(sd *ScoreDirector) float64
+	Apply(sd *ScoreDirector) Score
 	Revert(sd *ScoreDirector)
 }
 
@@ -33,7 +33,7 @@ type RotationMove struct {
 	oldAnchor geometry.Point64 // saved before `Apply` so `Revert` restores exact anchor
 }
 
-func (m *ShiftMove) Apply(sd *ScoreDirector) float64 {
+func (m *ShiftMove) Apply(sd *ScoreDirector) Score {
 	oldMin, oldMax := m.Target.BoundsAt(m.OldAnchor, m.Target.GetRotation())
 	newMin, newMax := m.Target.BoundsAt(m.NewAnchor, m.Target.GetRotation())
 
@@ -51,7 +51,7 @@ func (m *ShiftMove) Revert(sd *ScoreDirector) {
 	sd.State.EntityGrid.Move(m.Target, oldMin, oldMax, newMin, newMax)
 }
 
-func (m *TeleportMove) Apply(sd *ScoreDirector) float64 {
+func (m *TeleportMove) Apply(sd *ScoreDirector) Score {
 	oldMin, oldMax := m.Target.BoundsAt(m.OldAnchor, m.Target.GetRotation())
 	newMin, newMax := m.Target.BoundsAt(m.NewAnchor, m.Target.GetRotation())
 
@@ -68,7 +68,7 @@ func (m *TeleportMove) Revert(sd *ScoreDirector) {
 	sd.State.EntityGrid.Insert(m.Target)
 }
 
-func (m *RotationMove) Apply(sd *ScoreDirector) float64 {
+func (m *RotationMove) Apply(sd *ScoreDirector) Score {
 	oldMin, oldMax := m.Target.BoundsAt(m.Target.State.Anchor, m.OldRot)
 	rotMin, _ := m.Target.BoundsAt(geometry.Point64{}, m.NewRot)
 
