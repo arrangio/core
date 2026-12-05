@@ -1,4 +1,4 @@
-package solver
+package director
 
 import (
 	"github.com/arrangio/core/entity"
@@ -8,17 +8,19 @@ import (
 	"github.com/arrangio/core/zones"
 )
 
+// `State` holds the current spatial grids, movable entities, and active rules
 type State struct {
 	EntityGrid *grid.Grid[*entity.Entity]
 	ZoneGrid   *grid.Grid[*zones.Zone]
-	Entities   []*entity.Entity
-	Rules      []rules.Rule
-	RuleCtx    *rules.RuleContext
-	MaxRadius  int64
+	Entities   []*entity.Entity   // only movable entities
+	Rules      []rules.Rule       // active rules evaluated for each movable entity
+	RuleCtx    *rules.RuleContext // reusable query buffers passed into `Rule.Evaluate`
+	MaxRadius  int64              // largest `MaxInfluenceRadius` among all rules, used to expand neighbor search
 
-	rotationMasks []geometry.RotationMask
+	rotationMasks []geometry.RotationMask // cached `Def.RotationMask` per entity in `Entities`
 }
 
+// `NewState` filters out static entities, computes `MaxRadius`, and initializes `RuleCtx`
 func NewState(
 	eGrid *grid.Grid[*entity.Entity],
 	zGrid *grid.Grid[*zones.Zone],
@@ -60,4 +62,9 @@ func NewState(
 		MaxRadius:     maxRadius,
 		rotationMasks: rotationMasks,
 	}
+}
+
+// `RotationMasks` returns the rotation masks slice in the same order as `State.Entities`
+func (s *State) RotationMasks() []geometry.RotationMask {
+	return s.rotationMasks
 }

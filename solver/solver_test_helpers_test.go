@@ -3,16 +3,16 @@ package solver_test
 import (
 	"testing"
 
+	"github.com/arrangio/core/director"
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/grid"
 	"github.com/arrangio/core/rules"
-	"github.com/arrangio/core/solver"
 	"github.com/arrangio/core/zones"
 )
 
 type TestRig struct {
-	State    *solver.State
-	Director *solver.ScoreDirector
+	State    *director.State
+	Director *director.ScoreDirector
 	Entities []*entity.Entity
 	Zones    []*zones.Zone
 }
@@ -61,12 +61,12 @@ func RunSolverTest(t *testing.T, tc SolverTestCase) {
 			zList = append(zList, z)
 		}
 
-		state := solver.NewState(eg, zg, entities, tc.Rules)
-		director := solver.NewScoreDirector(state)
+		state := director.NewState(eg, zg, entities, tc.Rules)
+		sd := director.NewScoreDirector(state)
 
 		rig := &TestRig{
 			State:    state,
-			Director: director,
+			Director: sd,
 			Entities: entities,
 			Zones:    zList,
 		}

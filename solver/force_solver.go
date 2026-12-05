@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/arrangio/core/director"
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 	"github.com/arrangio/core/grid"
@@ -76,7 +77,7 @@ type solverWorker struct {
 }
 
 type ForceSolver struct {
-	State         *State
+	State         *director.State
 	Config        ForceSolverConfig
 	entities      []*entity.Entity
 	rotationMasks []geometry.RotationMask
@@ -106,7 +107,7 @@ type ForceSolver struct {
 
 var _ Solver = (*ForceSolver)(nil)
 
-func NewForceSolver(state *State, cfg ForceSolverConfig) *ForceSolver {
+func NewForceSolver(state *director.State, cfg ForceSolverConfig) *ForceSolver {
 	workersCount := cfg.NumWorkers
 	if workersCount <= 0 {
 		workersCount = runtime.NumCPU()
@@ -150,15 +151,16 @@ func NewForceSolver(state *State, cfg ForceSolverConfig) *ForceSolver {
 		slices.SortFunc(items, func(a, b sortItem) int {
 			return cmp.Compare(a.key, b.key)
 		})
+		stateMasks := state.RotationMasks()
 		for i, it := range items {
 			entities[i] = state.Entities[it.idx]
-			if len(state.rotationMasks) > int(it.idx) {
-				rotationMasks[i] = state.rotationMasks[it.idx]
+			if len(stateMasks) > int(it.idx) {
+				rotationMasks[i] = stateMasks[it.idx]
 			}
 		}
 	} else {
 		copy(entities, state.Entities)
-		copy(rotationMasks, state.rotationMasks)
+		copy(rotationMasks, state.RotationMasks())
 	}
 
 	forces := make([]rules.ForceAccum, n)

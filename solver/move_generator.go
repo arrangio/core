@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"time"
 
+	"github.com/arrangio/core/director"
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 )
@@ -47,8 +48,8 @@ func NewMoveGenerator(seed int64, min, max geometry.Point64, weights MoveWeights
 	}
 }
 
-func (g *MoveGenerator) GenerateShift(target *entity.Entity, dx, dy, dz int64) Move {
-	return &ShiftMove{
+func (g *MoveGenerator) GenerateShift(target *entity.Entity, dx, dy, dz int64) director.Move {
+	return &director.ShiftMove{
 		Target:    target,
 		OldAnchor: target.State.Anchor,
 		NewAnchor: geometry.Point64{
@@ -59,16 +60,16 @@ func (g *MoveGenerator) GenerateShift(target *entity.Entity, dx, dy, dz int64) M
 	}
 }
 
-func (g *MoveGenerator) GenerateTeleport(target *entity.Entity, newAnchor geometry.Point64) Move {
-	return &TeleportMove{
+func (g *MoveGenerator) GenerateTeleport(target *entity.Entity, newAnchor geometry.Point64) director.Move {
+	return &director.TeleportMove{
 		Target:    target,
 		OldAnchor: target.State.Anchor,
 		NewAnchor: newAnchor,
 	}
 }
 
-func (g *MoveGenerator) GenerateRotation(target *entity.Entity, newRot uint8) Move {
-	return &RotationMove{
+func (g *MoveGenerator) GenerateRotation(target *entity.Entity, newRot uint8) director.Move {
+	return &director.RotationMove{
 		Target: target,
 		OldRot: target.GetRotation(),
 		NewRot: newRot,
@@ -86,7 +87,7 @@ func (g *MoveGenerator) randomShiftDelta() (dx, dy, dz int64) {
 	return dx, dy, dz
 }
 
-func (g *MoveGenerator) NextRandom(state *State) Move {
+func (g *MoveGenerator) NextRandom(state *director.State) director.Move {
 	if len(state.Entities) == 0 || g.totalWeight <= 0 {
 		return nil
 	}

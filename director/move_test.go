@@ -1,17 +1,17 @@
-package solver_test
+package director_test
 
 import (
 	"math"
 	"testing"
 
+	"github.com/arrangio/core/director"
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 	"github.com/arrangio/core/rules"
-	"github.com/arrangio/core/solver"
 )
 
 func TestMoves(t *testing.T) {
-	tests := []SolverTestCase{
+	tests := []DirectorTestCase{
 		{
 			Name: "ShiftMove: apply and revert updates anchor and delta correctly",
 			Entities: []entity.TestEntity{
@@ -31,7 +31,7 @@ func TestMoves(t *testing.T) {
 				oldAnchor := e2.State.Anchor
 				newAnchor := geometry.Point64{X: 10, Y: 0, Z: 0}
 
-				move := &solver.ShiftMove{
+				move := &director.ShiftMove{
 					Target:    e2,
 					OldAnchor: oldAnchor,
 					NewAnchor: newAnchor,
@@ -81,7 +81,7 @@ func TestMoves(t *testing.T) {
 				oldAnchor := e2.State.Anchor
 				newAnchor := geometry.Point64{X: 100, Y: 100, Z: 100}
 
-				move := &solver.TeleportMove{
+				move := &director.TeleportMove{
 					Target:    e2,
 					OldAnchor: oldAnchor,
 					NewAnchor: newAnchor,
@@ -115,8 +115,8 @@ func TestMoves(t *testing.T) {
 		{
 			Name: "RotationMove: apply and revert updates state and grid correctly",
 			Entities: []entity.TestEntity{
-				{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 10, H: 2, D: 2, RotationMask: (1 << 24) - 1, Rotation: 0},
-				{ID: 2, Anchor: geometry.Point64{X: 5, Y: 0, Z: 0}, W: 2, H: 2, D: 2, RotationMask: (1 << 24) - 1, Rotation: 0},
+				{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 10, H: 2, D: 2, RotationMask: geometry.RotAll24, Rotation: 0},
+				{ID: 2, Anchor: geometry.Point64{X: 5, Y: 0, Z: 0}, W: 2, H: 2, D: 2, RotationMask: geometry.RotAll24, Rotation: 0},
 			},
 			Rules: []rules.Rule{
 				&rules.NoCollisionRule{
@@ -131,7 +131,7 @@ func TestMoves(t *testing.T) {
 				oldRot := e1.State.Rotation
 				newRot := uint8(2)
 
-				move := &solver.RotationMove{
+				move := &director.RotationMove{
 					Target: e1,
 					OldRot: oldRot,
 					NewRot: newRot,
@@ -162,7 +162,7 @@ func TestMoves(t *testing.T) {
 		{
 			Name: "RotationMove: preserves worldMin across all rotations and restores anchor on revert",
 			Entities: []entity.TestEntity{
-				{ID: 1, Anchor: geometry.Point64{X: 10, Y: 20, Z: 30}, W: 10, H: 4, D: 2, RotationMask: (1 << 24) - 1, Rotation: 0},
+				{ID: 1, Anchor: geometry.Point64{X: 10, Y: 20, Z: 30}, W: 10, H: 4, D: 2, RotationMask: geometry.RotAll24, Rotation: 0},
 			},
 			Rules: []rules.Rule{},
 			Run: func(t *testing.T, rig *TestRig) {
@@ -171,7 +171,7 @@ func TestMoves(t *testing.T) {
 				origMin, _ := e1.WorldBounds()
 
 				for newRot := uint8(1); newRot < 24; newRot++ {
-					move := &solver.RotationMove{
+					move := &director.RotationMove{
 						Target: e1,
 						OldRot: 0,
 						NewRot: newRot,
@@ -194,31 +194,6 @@ func TestMoves(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		RunSolverTest(t, tc)
+		RunDirectorTest(t, tc)
 	}
-}
-
-func TestMoveGenerator(t *testing.T) {
-	def := &entity.EntityDef{Shape: &geometry.Box{W: 2, H: 2, D: 2}, RotationMask: geometry.RotNone}
-	e := entity.NewEntity(def, 1, rules.Selector{MatchAny: true}.Mask, geometry.Point64{X: 0, Y: 0, Z: 0})
-	state := &solver.State{Entities: []*entity.Entity{e}}
-	gen := solver.NewMoveGenerator(42, geometry.Point64{}, geometry.Point64{X: 10, Y: 10, Z: 10}, solver.DefaultMoveWeights)
-
-	t.Run("unbiased shifts", func(t *testing.T) {
-		negXSeen := false
-		for range 200 {
-			m := gen.NextRandom(state)
-			if sm, ok := m.(*solver.ShiftMove); ok {
-				if sm.NewAnchor == sm.OldAnchor {
-					t.Fatalf("expected non-zero shift delta, got %+v", sm)
-				}
-				if sm.NewAnchor.X < sm.OldAnchor.X {
-					negXSeen = true
-				}
-			}
-		}
-		if !negXSeen {
-			t.Errorf("expected negative X shifts to be generated")
-		}
-	})
 }

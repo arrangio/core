@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"testing"
 
+	"github.com/arrangio/core/director"
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 	"github.com/arrangio/core/grid"
@@ -12,7 +13,7 @@ import (
 	"github.com/arrangio/core/tags"
 )
 
-func setupBenchmarkState(numObjects int, gridSize int64) (*solver.State, []geometry.Point64) {
+func setupBenchmarkState(numObjects int, gridSize int64) (*director.State, []geometry.Point64) {
 	gridShiftBits := uint8(4)
 	maxObjectsPerCell := numObjects * 4
 	if maxObjectsPerCell < 1000 {
@@ -112,7 +113,7 @@ func setupBenchmarkState(numObjects int, gridSize int64) (*solver.State, []geome
 		},
 	}
 
-	state := solver.NewState(entityGrid, nil, allEntities, ruleSet)
+	state := director.NewState(entityGrid, nil, allEntities, ruleSet)
 	return state, initialAnchors
 }
 
@@ -273,7 +274,7 @@ func BenchmarkForceSolver_ZeroAllocs(b *testing.B) {
 		},
 	}
 
-	state := solver.NewState(eg, nil, entities, ruleSet)
+	state := director.NewState(eg, nil, entities, ruleSet)
 	cfg := solver.DefaultForceSolverConfig()
 	cfg.MaxIterations = 10
 

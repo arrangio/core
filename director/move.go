@@ -1,32 +1,36 @@
-package solver
+package director
 
 import (
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 )
 
+// `Move` represents a reversible change to an entity state
 type Move interface {
 	Apply(sd *ScoreDirector) float64
 	Revert(sd *ScoreDirector)
 }
 
+// `ShiftMove` moves `Target` by a small step using `EntityGrid.Move`
 type ShiftMove struct {
 	Target    *entity.Entity
 	OldAnchor geometry.Point64
 	NewAnchor geometry.Point64
 }
 
+// `TeleportMove` moves `Target` across a large jump using `Remove` and `Insert`
 type TeleportMove struct {
 	Target    *entity.Entity
 	OldAnchor geometry.Point64
 	NewAnchor geometry.Point64
 }
 
+// `RotationMove` rotates `Target` while keeping its world min corner fixed
 type RotationMove struct {
 	Target    *entity.Entity
 	OldRot    uint8
 	NewRot    uint8
-	oldAnchor geometry.Point64
+	oldAnchor geometry.Point64 // saved before `Apply` so `Revert` restores exact anchor
 }
 
 func (m *ShiftMove) Apply(sd *ScoreDirector) float64 {
@@ -68,6 +72,7 @@ func (m *RotationMove) Apply(sd *ScoreDirector) float64 {
 	oldMin, oldMax := m.Target.BoundsAt(m.Target.State.Anchor, m.OldRot)
 	rotMin, _ := m.Target.BoundsAt(geometry.Point64{}, m.NewRot)
 
+	// shift anchor so the rotated box keeps the same world min corner as before
 	newAnchor := geometry.Point64{
 		X: oldMin.X - rotMin.X,
 		Y: oldMin.Y - rotMin.Y,

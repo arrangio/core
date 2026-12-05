@@ -1,4 +1,4 @@
-package solver_test
+package director_test
 
 import (
 	"math"
@@ -10,7 +10,7 @@ import (
 )
 
 func TestScoreDirector(t *testing.T) {
-	tests := []SolverTestCase{
+	tests := []DirectorTestCase{
 		{
 			Name: "TotalScore: fully colliding entities get 2.0",
 			Entities: []entity.TestEntity{
@@ -204,6 +204,6 @@ func TestScoreDirector(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		RunSolverTest(t, tc)
+		RunDirectorTest(t, tc)
 	}
 }
