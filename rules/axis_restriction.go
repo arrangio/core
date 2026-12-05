@@ -112,7 +112,11 @@ func (r *AxisRestrictionRule) ComputeForce(subject *entity.Entity, forceCtx *For
 		}
 	case OpNot:
 		if val == r.Ref {
-			push = 1 // arbitrary push to resolve equality
+			if subject.ID&1 == 0 {
+				push = 1
+			} else {
+				push = -1
+			}
 		}
 	case OpLt:
 		if val >= r.Ref {
