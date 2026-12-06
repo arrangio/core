@@ -69,18 +69,10 @@ func TestScoreDirector(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e2 := rig.GetEntity(2)
+				e2 := rig.State.Entities[1]
 				initialScore := rig.Director.CalculateTotalScore()
 
-				oldMin, oldMax := e2.WorldBounds()
-				newAnchor := geometry.Point64{X: 10, Y: 0, Z: 0}
-				newMin, newMax := e2.BoundsAt(newAnchor, 0)
-
-				delta := rig.Director.CalculateDelta(e2, oldMin, oldMax, newMin, newMax, func() {
-					e2.State.Anchor = newAnchor
-					rig.State.EntityGrid.Move(e2, oldMin, oldMax, newMin, newMax)
-				})
-
+				delta := rig.Director.ApplyMove(director.TeleportOp(1, e2, geometry.Point64{X: 10, Y: 0, Z: 0}))
 				newTotalScore := rig.Director.CalculateTotalScore()
 
 				wantDelta := director.Score{Hard: -2 * director.ScoreScale}
@@ -89,7 +81,7 @@ func TestScoreDirector(t *testing.T) {
 				}
 
 				if delta != newTotalScore.Sub(initialScore) {
-					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
+					t.Errorf("ApplyMove = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
 				}
 			},
 		},
@@ -106,18 +98,10 @@ func TestScoreDirector(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e2 := rig.GetEntity(2)
+				e2 := rig.State.Entities[1]
 				initialScore := rig.Director.CalculateTotalScore()
 
-				oldMin, oldMax := e2.WorldBounds()
-				newAnchor := geometry.Point64{X: 0, Y: 0, Z: 0} // move inside e1
-				newMin, newMax := e2.BoundsAt(newAnchor, 0)
-
-				delta := rig.Director.CalculateDelta(e2, oldMin, oldMax, newMin, newMax, func() {
-					e2.State.Anchor = newAnchor
-					rig.State.EntityGrid.Move(e2, oldMin, oldMax, newMin, newMax)
-				})
-
+				delta := rig.Director.ApplyMove(director.TeleportOp(1, e2, geometry.Point64{X: 0, Y: 0, Z: 0}))
 				newTotalScore := rig.Director.CalculateTotalScore()
 
 				wantDelta := director.Score{Hard: 4 * director.ScoreScale}
@@ -126,7 +110,7 @@ func TestScoreDirector(t *testing.T) {
 				}
 
 				if delta != newTotalScore.Sub(initialScore) {
-					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
+					t.Errorf("ApplyMove = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
 				}
 			},
 		},
@@ -144,25 +128,17 @@ func TestScoreDirector(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e2 := rig.GetEntity(2)
+				e2 := rig.State.Entities[1]
 				initialScore := rig.Director.CalculateTotalScore()
 
-				oldMin, oldMax := e2.WorldBounds()
-				newAnchor := geometry.Point64{X: 150, Y: 150, Z: 150}
-				newMin, newMax := e2.BoundsAt(newAnchor, 0)
-
-				delta := rig.Director.CalculateDelta(e2, oldMin, oldMax, newMin, newMax, func() {
-					e2.State.Anchor = newAnchor
-					rig.State.EntityGrid.Move(e2, oldMin, oldMax, newMin, newMax)
-				})
-
+				delta := rig.Director.ApplyMove(director.TeleportOp(1, e2, geometry.Point64{X: 150, Y: 150, Z: 150}))
 				newTotalScore := rig.Director.CalculateTotalScore()
 				if delta != (director.Score{}) {
 					t.Errorf("expected zero delta, got %+v", delta)
 				}
 
 				if delta != newTotalScore.Sub(initialScore) {
-					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
+					t.Errorf("ApplyMove = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
 				}
 			},
 		},
@@ -179,18 +155,10 @@ func TestScoreDirector(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e2 := rig.GetEntity(2)
+				e2 := rig.State.Entities[0]
 				initialScore := rig.Director.CalculateTotalScore()
 
-				oldMin, oldMax := e2.WorldBounds()
-				newAnchor := geometry.Point64{X: 10, Y: 0, Z: 0}
-				newMin, newMax := e2.BoundsAt(newAnchor, 0)
-
-				delta := rig.Director.CalculateDelta(e2, oldMin, oldMax, newMin, newMax, func() {
-					e2.State.Anchor = newAnchor
-					rig.State.EntityGrid.Move(e2, oldMin, oldMax, newMin, newMax)
-				})
-
+				delta := rig.Director.ApplyMove(director.TeleportOp(0, e2, geometry.Point64{X: 10, Y: 0, Z: 0}))
 				newTotalScore := rig.Director.CalculateTotalScore()
 
 				wantDelta := director.Score{Hard: -2 * director.ScoreScale}
@@ -199,7 +167,7 @@ func TestScoreDirector(t *testing.T) {
 				}
 
 				if delta != newTotalScore.Sub(initialScore) {
-					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
+					t.Errorf("ApplyMove = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
 				}
 			},
 		},

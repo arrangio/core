@@ -36,20 +36,6 @@ func (sd *ScoreDirector) CalculateTotalScore() Score {
 	return total
 }
 
-// `CalculateDelta` evaluates affected entities before and after `applyMove` call and returns the score change
-func (sd *ScoreDirector) CalculateDelta(
-	target *entity.Entity,
-	oldMin, oldMax, newMin, newMax geometry.Point64,
-	applyMove func(),
-) Score {
-	affected := sd.collectAffected(target, oldMin, oldMax, newMin, newMax)
-	oldScore := sd.evaluateList(affected)
-	applyMove()
-	newScore := sd.evaluateList(affected)
-
-	return newScore.Sub(oldScore)
-}
-
 // `ApplyMove` atomically applies all edits in `m` and returns the exact score delta
 func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 	edits := m.Edits[:m.Count]
@@ -110,20 +96,4 @@ func (sd *ScoreDirector) addNeighborsInBox(minPt, maxPt geometry.Point64) {
 	for _, e := range buf {
 		sd.addAffectedEntity(e)
 	}
-}
-
-// `collectAffected` gathers `target` and all movable neighbors around its old and new bounds
-func (sd *ScoreDirector) collectAffected(
-	target *entity.Entity,
-	oldMin, oldMax, newMin, newMax geometry.Point64,
-) []*entity.Entity {
-	sd.affectedSeen.Reset()
-	sd.affectedBuffer = sd.affectedBuffer[:0]
-	sd.addAffectedEntity(target)
-
-	// query neighbors around the old and new positions and deduplicate via `affectedSeen`
-	sd.addNeighborsInBox(oldMin, oldMax)
-	sd.addNeighborsInBox(newMin, newMax)
-
-	return sd.affectedBuffer
 }
