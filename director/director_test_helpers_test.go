@@ -34,42 +34,45 @@ type DirectorTestCase struct {
 	Run      func(t *testing.T, rig *TestRig)
 }
 
+func NewTestRig(tb testing.TB, tc DirectorTestCase) *TestRig {
+	tb.Helper()
+
+	eg, err := grid.NewGrid[*entity.Entity](3, -1000, -1000, -1000, 1000, 1000, 1000, 100)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	zg, err := grid.NewGrid[*zones.Zone](3, -1000, -1000, -1000, 1000, 1000, 1000, 100)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	entities := make([]*entity.Entity, 0, len(tc.Entities))
+	for _, cfg := range tc.Entities {
+		e := entity.BuildTestEntity(cfg)
+		eg.Insert(e)
+		entities = append(entities, e)
+	}
+
+	zList := make([]*zones.Zone, 0, len(tc.Zones))
+	for _, zCfg := range tc.Zones {
+		z := zones.BuildTestZone(zCfg)
+		zg.Insert(z)
+		zList = append(zList, z)
+	}
+
+	state := director.NewState(eg, zg, entities, director.BindHard(tc.Rules))
+	return &TestRig{
+		State:    state,
+		Director: director.NewScoreDirector(state),
+		Entities: entities,
+		Zones:    zList,
+	}
+}
+
 func RunDirectorTest(t *testing.T, tc DirectorTestCase) {
 	t.Helper()
 	t.Run(tc.Name, func(t *testing.T) {
-		eg, err := grid.NewGrid[*entity.Entity](3, -1000, -1000, -1000, 1000, 1000, 1000, 100)
-		if err != nil {
-			t.Fatal(err)
-		}
-		zg, err := grid.NewGrid[*zones.Zone](3, -1000, -1000, -1000, 1000, 1000, 1000, 100)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		entities := make([]*entity.Entity, 0, len(tc.Entities))
-		for _, cfg := range tc.Entities {
-			e := entity.BuildTestEntity(cfg)
-			eg.Insert(e)
-			entities = append(entities, e)
-		}
-
-		zList := make([]*zones.Zone, 0, len(tc.Zones))
-		for _, zCfg := range tc.Zones {
-			z := zones.BuildTestZone(zCfg)
-			zg.Insert(z)
-			zList = append(zList, z)
-		}
-
-		state := director.NewState(eg, zg, entities, director.BindHard(tc.Rules))
-		sd := director.NewScoreDirector(state)
-
-		rig := &TestRig{
-			State:    state,
-			Director: sd,
-			Entities: entities,
-			Zones:    zList,
-		}
-
+		rig := NewTestRig(t, tc)
 		if tc.Run != nil {
 			tc.Run(t, rig)
 		}
