@@ -80,6 +80,7 @@ type ForceSolver struct {
 	State         *director.State
 	Config        ForceSolverConfig
 	entities      []*entity.Entity
+	forceRules    []rules.ForceRule
 	rotationMasks []geometry.RotationMask
 	anchorX       []int64
 	anchorY       []int64
@@ -219,10 +220,18 @@ func NewForceSolver(state *director.State, cfg ForceSolverConfig) *ForceSolver {
 	}
 	rng := rand.New(rand.NewSource(seed)) // #nosec G404
 
+	forceRules := make([]rules.ForceRule, 0, len(state.BoundRules))
+	for _, br := range state.BoundRules {
+		if fr, ok := br.Rule.(rules.ForceRule); ok {
+			forceRules = append(forceRules, fr)
+		}
+	}
+
 	s := &ForceSolver{
 		State:         state,
 		Config:        cfg,
 		entities:      entities,
+		forceRules:    forceRules,
 		rotationMasks: rotationMasks,
 		anchorX:       anchorX,
 		anchorY:       anchorY,
@@ -277,7 +286,7 @@ func (s *ForceSolver) workerLoop(wCtx *solverWorker) {
 	n := int64(len(entities))
 	rad := s.State.MaxRadius
 	hasZones := s.State.ZoneGrid != nil
-	rulesList := s.State.BoundRules
+	forceRules := s.forceRules
 	chunkSize := s.chunkSize
 
 	for {
@@ -344,11 +353,7 @@ func (s *ForceSolver) workerLoop(wCtx *solverWorker) {
 
 					var total rules.ForceAccum
 					var rawPenalty int64
-					for _, br := range rulesList {
-						fr, ok := br.Rule.(rules.ForceRule)
-						if !ok {
-							continue
-						}
+					for _, fr := range forceRules {
 						f := fr.ComputeForce(e, &wCtx.fctx)
 						rawPenalty += f.Penalty
 						total.DX += f.DX
