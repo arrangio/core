@@ -345,7 +345,11 @@ func (s *ForceSolver) workerLoop(wCtx *solverWorker) {
 					var total rules.ForceAccum
 					var rawPenalty int64
 					for _, br := range rulesList {
-						f := br.Rule.ComputeForce(e, &wCtx.fctx)
+						fr, ok := br.Rule.(rules.ForceRule)
+						if !ok {
+							continue
+						}
+						f := fr.ComputeForce(e, &wCtx.fctx)
 						rawPenalty += f.Penalty
 						total.DX += f.DX
 						total.DY += f.DY

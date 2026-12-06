@@ -42,6 +42,10 @@ type RuleContext struct {
 type Rule interface {
 	// Evaluate returns a non-negative violation magnitude (0.0 means satisfied or not applicable).
 	Evaluate(subject *entity.Entity, ctx *RuleContext) float64
+}
+
+// `ForceRule` is an optional interface for rules that provide continuous repulsion/attraction forces
+type ForceRule interface {
 	ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum
 }
 
