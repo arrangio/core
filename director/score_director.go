@@ -39,6 +39,15 @@ func (sd *ScoreDirector) CalculateTotalScore() Score {
 // `ApplyMove` atomically applies all edits in `m` and returns the exact score delta
 func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 	edits := m.Edits[:m.Count]
+
+	if len(sd.State.LocalSpatialRules) == 0 {
+		oldScore := sd.evalUnary(edits)
+		for _, ed := range edits {
+			applyPose(sd.State.Entities[ed.Entity], sd.State.EntityGrid, ed.Before, ed.After)
+		}
+		return sd.evalUnary(edits).Sub(oldScore)
+	}
+
 	sd.affectedSeen.Reset()
 	sd.affectedBuffer = sd.affectedBuffer[:0]
 
@@ -51,11 +60,11 @@ func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 		sd.addNeighborsInBox(newMin, newMax)
 	}
 
-	oldScore := sd.evaluateList(sd.affectedBuffer)
+	oldScore := sd.evalUnary(edits).Add(sd.evalLocal(sd.affectedBuffer))
 	for _, ed := range edits {
 		applyPose(sd.State.Entities[ed.Entity], sd.State.EntityGrid, ed.Before, ed.After)
 	}
-	newScore := sd.evaluateList(sd.affectedBuffer)
+	newScore := sd.evalUnary(edits).Add(sd.evalLocal(sd.affectedBuffer))
 
 	return newScore.Sub(oldScore)
 }
@@ -69,11 +78,26 @@ func (sd *ScoreDirector) RevertMove(m MoveOp) {
 	}
 }
 
-// `evaluateList` sums `BoundRule.EvaluateScore` for all entities in `entities`
-func (sd *ScoreDirector) evaluateList(entities []*entity.Entity) Score {
+// `evalUnary` evaluates `UnaryRules` only for entities directly changed by `edits`
+func (sd *ScoreDirector) evalUnary(edits []Edit) Score {
+	if len(sd.State.UnaryRules) == 0 {
+		return Score{}
+	}
+	var total Score
+	for _, ed := range edits {
+		e := sd.State.Entities[ed.Entity]
+		for _, br := range sd.State.UnaryRules {
+			total = total.Add(br.EvaluateScore(br.Rule.Evaluate(e, sd.State.RuleCtx)))
+		}
+	}
+	return total
+}
+
+// `evalLocal` sums `LocalSpatialRules` for all deduplicated entities in `entities`
+func (sd *ScoreDirector) evalLocal(entities []*entity.Entity) Score {
 	var total Score
 	for _, e := range entities {
-		for _, br := range sd.State.BoundRules {
+		for _, br := range sd.State.LocalSpatialRules {
 			total = total.Add(br.EvaluateScore(br.Rule.Evaluate(e, sd.State.RuleCtx)))
 		}
 	}

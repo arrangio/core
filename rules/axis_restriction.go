@@ -21,6 +21,8 @@ type AxisRestrictionRule struct {
 	Target Selector
 }
 
+func (r *AxisRestrictionRule) IsUnary() bool { return true }
+
 func (r *AxisRestrictionRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(subject) {
 		return 0.0

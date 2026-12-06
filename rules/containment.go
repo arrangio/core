@@ -12,6 +12,8 @@ type ContainmentRule struct {
 	Max    geometry.Point64
 }
 
+func (r *ContainmentRule) IsUnary() bool { return true }
+
 func (r *ContainmentRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(subject) {
 		return 0.0

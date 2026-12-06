@@ -13,6 +13,8 @@ type ZoneExclusionRule struct {
 	Zone   Selector
 }
 
+func (r *ZoneExclusionRule) IsUnary() bool { return true }
+
 func (r *ZoneExclusionRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
 	if !r.Target.Matches(subject) {
 		return 0.0

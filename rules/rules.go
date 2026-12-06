@@ -49,6 +49,11 @@ type ForceRule interface {
 	ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum
 }
 
+// `UnaryRule` marks rules whose `Evaluate` depends only on the subject and static zones
+type UnaryRule interface {
+	IsUnary() bool
+}
+
 // returns the length of intersection of two segments
 func CalculateAxisOverlap(aMin, aMax, bMin, bMax int64) int64 {
 	overlapMin := max(aMin, bMin)

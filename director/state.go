@@ -10,12 +10,14 @@ import (
 
 // `State` holds the current spatial grids, movable entities, and active rules
 type State struct {
-	EntityGrid *grid.Grid[*entity.Entity]
-	ZoneGrid   *grid.Grid[*zones.Zone]
-	Entities   []*entity.Entity   // only movable entities
-	BoundRules []BoundRule        // active bound rules evaluated for each movable entity
-	RuleCtx    *rules.RuleContext // reusable query buffers passed into `Rule.Evaluate`
-	MaxRadius  int64              // largest `MaxInfluenceRadius` among all rules, used to expand neighbor search
+	EntityGrid        *grid.Grid[*entity.Entity]
+	ZoneGrid          *grid.Grid[*zones.Zone]
+	Entities          []*entity.Entity   // only movable entities
+	BoundRules        []BoundRule        // all active bound rules
+	UnaryRules        []BoundRule        // rules depending only on the subject entity and static zones
+	LocalSpatialRules []BoundRule        // rules depending on nearby entities in `EntityGrid`
+	RuleCtx           *rules.RuleContext // reusable query buffers passed into `Rule.Evaluate`
+	MaxRadius         int64              // largest `MaxInfluenceRadius` among `LocalSpatialRules`
 
 	rotationMasks []geometry.RotationMask // cached `Def.RotationMask` per entity in `Entities`
 }
@@ -47,8 +49,15 @@ func NewState(
 		rotationMasks = append(rotationMasks, e.Def.RotationMask)
 	}
 
+	var unaryRules []BoundRule
+	var localRules []BoundRule
 	maxRadius := int64(0)
 	for _, br := range ruleSet {
+		if ur, ok := br.Rule.(rules.UnaryRule); ok && ur.IsUnary() {
+			unaryRules = append(unaryRules, br)
+			continue
+		}
+		localRules = append(localRules, br)
 		if rr, ok := br.Rule.(rules.RadiusRule); ok {
 			rad := rr.MaxInfluenceRadius()
 			if rad > maxRadius {
@@ -58,10 +67,12 @@ func NewState(
 	}
 
 	return &State{
-		EntityGrid: eGrid,
-		ZoneGrid:   zGrid,
-		Entities:   movable,
-		BoundRules: ruleSet,
+		EntityGrid:        eGrid,
+		ZoneGrid:          zGrid,
+		Entities:          movable,
+		BoundRules:        ruleSet,
+		UnaryRules:        unaryRules,
+		LocalSpatialRules: localRules,
 		RuleCtx: &rules.RuleContext{
 			EntityGrid: eGrid,
 			ZoneGrid:   zGrid,

@@ -13,6 +13,8 @@ type OrientationRule struct {
 	TargetVector geometry.Point64
 }
 
+func (r *OrientationRule) IsUnary() bool { return true }
+
 func (r *OrientationRule) scoreFacing(worldFacing geometry.Point64) float64 {
 	// we can calculate an angle between two vectors by using dot product:
 	// dot_product = |a| * |b| * cos_theta
