@@ -19,12 +19,16 @@ func TestMoveGenerator(t *testing.T) {
 	t.Run("unbiased shifts", func(t *testing.T) {
 		negXSeen := false
 		for range 200 {
-			m := gen.NextRandom(state)
-			if sm, ok := m.(*director.ShiftMove); ok {
-				if sm.NewAnchor == sm.OldAnchor {
-					t.Fatalf("expected non-zero shift delta, got %+v", sm)
+			m, ok := gen.NextRandom(state)
+			if !ok {
+				t.Fatalf("expected NextRandom to produce a move")
+			}
+			if m.Kind == director.MoveShift {
+				ed := m.Edits[0]
+				if ed.After == ed.Before {
+					t.Fatalf("expected non-zero shift delta, got %+v", ed)
 				}
-				if sm.NewAnchor.X < sm.OldAnchor.X {
+				if ed.After.X < ed.Before.X {
 					negXSeen = true
 				}
 			}

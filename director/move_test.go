@@ -12,7 +12,7 @@ import (
 func TestMoves(t *testing.T) {
 	tests := []DirectorTestCase{
 		{
-			Name: "ShiftMove: apply and revert updates anchor and delta correctly",
+			Name: "ShiftOp: apply and revert updates anchor and delta correctly",
 			Entities: []entity.TestEntity{
 				{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
 				{ID: 2, Anchor: geometry.Point64{X: 1, Y: 1, Z: 1}, W: 2, H: 2, D: 2},
@@ -24,45 +24,37 @@ func TestMoves(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e2 := rig.GetEntity(2)
+				e2 := rig.Entities[1]
 				initialScore := rig.Director.CalculateTotalScore()
-
 				oldAnchor := e2.State.Anchor
-				newAnchor := geometry.Point64{X: 10, Y: 0, Z: 0}
 
-				move := &director.ShiftMove{
-					Target:    e2,
-					OldAnchor: oldAnchor,
-					NewAnchor: newAnchor,
-				}
-
-				delta := move.Apply(rig.Director)
+				move := director.ShiftOp(1, e2, 9, -1, -1)
+				delta := rig.Director.ApplyMove(move)
 				wantDelta := director.Score{Hard: -2 * director.ScoreScale}
 				if delta != wantDelta {
 					t.Errorf("expected delta %+v, got %+v", wantDelta, delta)
 				}
-				if e2.State.Anchor != newAnchor {
-					t.Errorf("expected anchor %v, got %v", newAnchor, e2.State.Anchor)
+				wantAnchor := geometry.Point64{X: 10, Y: 0, Z: 0}
+				if e2.State.Anchor != wantAnchor {
+					t.Errorf("expected anchor %v, got %v", wantAnchor, e2.State.Anchor)
 				}
 
-				newTotalScore := rig.Director.CalculateTotalScore()
-				if delta != newTotalScore.Sub(initialScore) {
-					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
+				newTotal := rig.Director.CalculateTotalScore()
+				if delta != newTotal.Sub(initialScore) {
+					t.Errorf("ApplyMove delta = %+v, actual difference = %+v", delta, newTotal.Sub(initialScore))
 				}
 
-				move.Revert(rig.Director)
+				rig.Director.RevertMove(move)
 				if e2.State.Anchor != oldAnchor {
 					t.Errorf("expected anchor %v after revert, got %v", oldAnchor, e2.State.Anchor)
 				}
-
-				revertedScore := rig.Director.CalculateTotalScore()
-				if revertedScore != initialScore {
-					t.Errorf("expected reverted score %+v, got %+v", initialScore, revertedScore)
+				if reverted := rig.Director.CalculateTotalScore(); reverted != initialScore {
+					t.Errorf("expected reverted score %+v, got %+v", initialScore, reverted)
 				}
 			},
 		},
 		{
-			Name: "TeleportMove: apply and revert correctly handles large jumps",
+			Name: "TeleportOp: apply and revert correctly handles large jumps",
 			Entities: []entity.TestEntity{
 				{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
 				{ID: 2, Anchor: geometry.Point64{X: 1, Y: 1, Z: 1}, W: 2, H: 2, D: 2},
@@ -74,19 +66,13 @@ func TestMoves(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e2 := rig.GetEntity(2)
+				e2 := rig.Entities[1]
 				initialScore := rig.Director.CalculateTotalScore()
-
 				oldAnchor := e2.State.Anchor
 				newAnchor := geometry.Point64{X: 100, Y: 100, Z: 100}
 
-				move := &director.TeleportMove{
-					Target:    e2,
-					OldAnchor: oldAnchor,
-					NewAnchor: newAnchor,
-				}
-
-				delta := move.Apply(rig.Director)
+				move := director.TeleportOp(1, e2, newAnchor)
+				delta := rig.Director.ApplyMove(move)
 				wantDelta := director.Score{Hard: -2 * director.ScoreScale}
 				if delta != wantDelta {
 					t.Errorf("expected delta %+v, got %+v", wantDelta, delta)
@@ -95,24 +81,22 @@ func TestMoves(t *testing.T) {
 					t.Errorf("expected anchor %v, got %v", newAnchor, e2.State.Anchor)
 				}
 
-				newTotalScore := rig.Director.CalculateTotalScore()
-				if delta != newTotalScore.Sub(initialScore) {
-					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
+				newTotal := rig.Director.CalculateTotalScore()
+				if delta != newTotal.Sub(initialScore) {
+					t.Errorf("ApplyMove delta = %+v, actual difference = %+v", delta, newTotal.Sub(initialScore))
 				}
 
-				move.Revert(rig.Director)
+				rig.Director.RevertMove(move)
 				if e2.State.Anchor != oldAnchor {
 					t.Errorf("expected anchor %v after revert, got %v", oldAnchor, e2.State.Anchor)
 				}
-
-				revertedScore := rig.Director.CalculateTotalScore()
-				if revertedScore != initialScore {
-					t.Errorf("expected reverted score %+v, got %+v", initialScore, revertedScore)
+				if reverted := rig.Director.CalculateTotalScore(); reverted != initialScore {
+					t.Errorf("expected reverted score %+v, got %+v", initialScore, reverted)
 				}
 			},
 		},
 		{
-			Name: "RotationMove: apply and revert updates state and grid correctly",
+			Name: "RotationOp: apply and revert updates state and grid correctly",
 			Entities: []entity.TestEntity{
 				{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 10, H: 2, D: 2, RotationMask: geometry.RotAll24, Rotation: 0},
 				{ID: 2, Anchor: geometry.Point64{X: 5, Y: 0, Z: 0}, W: 2, H: 2, D: 2, RotationMask: geometry.RotAll24, Rotation: 0},
@@ -124,65 +108,52 @@ func TestMoves(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e1 := rig.GetEntity(1)
+				e1 := rig.Entities[0]
 				initialScore := rig.Director.CalculateTotalScore()
-
 				oldRot := e1.State.Rotation
 				newRot := uint8(2)
 
-				move := &director.RotationMove{
-					Target: e1,
-					OldRot: oldRot,
-					NewRot: newRot,
-				}
-
-				delta := move.Apply(rig.Director)
-
+				move := director.RotationOp(0, e1, newRot)
+				delta := rig.Director.ApplyMove(move)
 				if e1.State.Rotation != newRot {
 					t.Errorf("expected rotation %d, got %d", newRot, e1.State.Rotation)
 				}
 
-				newTotalScore := rig.Director.CalculateTotalScore()
-				if delta != newTotalScore.Sub(initialScore) {
-					t.Errorf("CalculateDelta = %+v, but actual difference is %+v", delta, newTotalScore.Sub(initialScore))
+				newTotal := rig.Director.CalculateTotalScore()
+				if delta != newTotal.Sub(initialScore) {
+					t.Errorf("ApplyMove delta = %+v, actual difference = %+v", delta, newTotal.Sub(initialScore))
 				}
 
-				move.Revert(rig.Director)
+				rig.Director.RevertMove(move)
 				if e1.State.Rotation != oldRot {
 					t.Errorf("expected rotation %d after revert, got %d", oldRot, e1.State.Rotation)
 				}
-
-				revertedScore := rig.Director.CalculateTotalScore()
-				if revertedScore != initialScore {
-					t.Errorf("expected reverted score %+v, got %+v", initialScore, revertedScore)
+				if reverted := rig.Director.CalculateTotalScore(); reverted != initialScore {
+					t.Errorf("expected reverted score %+v, got %+v", initialScore, reverted)
 				}
 			},
 		},
 		{
-			Name: "RotationMove: preserves worldMin across all rotations and restores anchor on revert",
+			Name: "RotationOp: preserves worldMin across all rotations and restores anchor on revert",
 			Entities: []entity.TestEntity{
 				{ID: 1, Anchor: geometry.Point64{X: 10, Y: 20, Z: 30}, W: 10, H: 4, D: 2, RotationMask: geometry.RotAll24, Rotation: 0},
 			},
 			Rules: []rules.Rule{},
 			Run: func(t *testing.T, rig *TestRig) {
-				e1 := rig.GetEntity(1)
+				e1 := rig.Entities[0]
 				origAnchor := e1.State.Anchor
 				origMin, _ := e1.WorldBounds()
 
 				for newRot := uint8(1); newRot < 24; newRot++ {
-					move := &director.RotationMove{
-						Target: e1,
-						OldRot: 0,
-						NewRot: newRot,
-					}
-					move.Apply(rig.Director)
+					move := director.RotationOp(0, e1, newRot)
+					rig.Director.ApplyMove(move)
 
 					gotMin, _ := e1.WorldBounds()
 					if gotMin != origMin {
 						t.Fatalf("rot %d: expected worldMin %v, got %v", newRot, origMin, gotMin)
 					}
 
-					move.Revert(rig.Director)
+					rig.Director.RevertMove(move)
 					revMin, _ := e1.WorldBounds()
 					if e1.State.Anchor != origAnchor || e1.State.Rotation != 0 || revMin != origMin {
 						t.Fatalf("rot %d revert: anchor=%v rot=%d min=%v", newRot, e1.State.Anchor, e1.State.Rotation, revMin)
@@ -191,7 +162,7 @@ func TestMoves(t *testing.T) {
 			},
 		},
 		{
-			Name: "SwapMove: atomic two-entity swap computes exact delta and reverts cleanly",
+			Name: "SwapOp: atomic two-entity swap computes exact delta and reverts cleanly",
 			Entities: []entity.TestEntity{
 				{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 4, H: 2, D: 2},
 				{ID: 2, Anchor: geometry.Point64{X: 2, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
@@ -205,18 +176,14 @@ func TestMoves(t *testing.T) {
 			},
 			Run: func(t *testing.T, rig *TestRig) {
 				initialScore := rig.Director.CalculateTotalScore()
-				p1 := director.PoseOf(rig.State.Entities[0])
-				p3 := director.PoseOf(rig.State.Entities[2])
+				p0 := director.PoseOf(rig.Entities[0])
+				p2 := director.PoseOf(rig.Entities[2])
 
-				swap := director.SwapMove(
-					director.Edit{Entity: 0, Before: p1, After: p3},
-					director.Edit{Entity: 2, Before: p3, After: p1},
-				)
-
+				swap := director.SwapOp(0, rig.Entities[0], 2, rig.Entities[2])
 				delta := rig.Director.ApplyMove(swap)
 				newTotal := rig.Director.CalculateTotalScore()
 				if delta != newTotal.Sub(initialScore) {
-					t.Errorf("SwapMove delta = %+v, actual diff = %+v", delta, newTotal.Sub(initialScore))
+					t.Errorf("SwapOp delta = %+v, actual diff = %+v", delta, newTotal.Sub(initialScore))
 				}
 				if !newTotal.IsFeasible() {
 					t.Errorf("expected feasible score after swapping out of collision, got %+v", newTotal)
@@ -226,7 +193,7 @@ func TestMoves(t *testing.T) {
 				if reverted := rig.Director.CalculateTotalScore(); reverted != initialScore {
 					t.Errorf("expected reverted score %+v, got %+v", initialScore, reverted)
 				}
-				if director.PoseOf(rig.State.Entities[0]) != p1 || director.PoseOf(rig.State.Entities[2]) != p3 {
+				if director.PoseOf(rig.Entities[0]) != p0 || director.PoseOf(rig.Entities[2]) != p2 {
 					t.Errorf("expected original poses restored after RevertMove")
 				}
 			},

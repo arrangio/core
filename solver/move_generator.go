@@ -15,13 +15,15 @@ type MoveWeights struct {
 	ShiftWeight    int
 	TeleportWeight int
 	RotateWeight   int
+	SwapWeight     int
 }
 
-// `DefaultMoveWeights` provides a sensible defaults
+// `DefaultMoveWeights` provides sensible defaults
 var DefaultMoveWeights = MoveWeights{
-	ShiftWeight:    70,
+	ShiftWeight:    65,
 	TeleportWeight: 15,
-	RotateWeight:   15,
+	RotateWeight:   10,
+	SwapWeight:     10,
 }
 
 type MoveGenerator struct {
@@ -41,39 +43,27 @@ func NewMoveGenerator(seed int64, min, max geometry.Point64, weights MoveWeights
 	return &MoveGenerator{
 		rnd:         rand.New(rand.NewSource(seed)), // #nosec G404 -- here faster is better, no need for crypto rand
 		weights:     weights,
-		totalWeight: weights.ShiftWeight + weights.TeleportWeight + weights.RotateWeight,
+		totalWeight: weights.ShiftWeight + weights.TeleportWeight + weights.RotateWeight + weights.SwapWeight,
 		minX:        min.X, maxX: max.X,
 		minY: min.Y, maxY: max.Y,
 		minZ: min.Z, maxZ: max.Z,
 	}
 }
 
-func (g *MoveGenerator) GenerateShift(target *entity.Entity, dx, dy, dz int64) director.Move {
-	return &director.ShiftMove{
-		Target:    target,
-		OldAnchor: target.State.Anchor,
-		NewAnchor: geometry.Point64{
-			X: target.State.Anchor.X + dx,
-			Y: target.State.Anchor.Y + dy,
-			Z: target.State.Anchor.Z + dz,
-		},
-	}
+func (g *MoveGenerator) GenerateShift(entityIdx int, target *entity.Entity, dx, dy, dz int64) director.MoveOp {
+	return director.ShiftOp(entityIdx, target, dx, dy, dz)
 }
 
-func (g *MoveGenerator) GenerateTeleport(target *entity.Entity, newAnchor geometry.Point64) director.Move {
-	return &director.TeleportMove{
-		Target:    target,
-		OldAnchor: target.State.Anchor,
-		NewAnchor: newAnchor,
-	}
+func (g *MoveGenerator) GenerateTeleport(entityIdx int, target *entity.Entity, newAnchor geometry.Point64) director.MoveOp {
+	return director.TeleportOp(entityIdx, target, newAnchor)
 }
 
-func (g *MoveGenerator) GenerateRotation(target *entity.Entity, newRot uint8) director.Move {
-	return &director.RotationMove{
-		Target: target,
-		OldRot: target.GetRotation(),
-		NewRot: newRot,
-	}
+func (g *MoveGenerator) GenerateRotation(entityIdx int, target *entity.Entity, newRot uint8) director.MoveOp {
+	return director.RotationOp(entityIdx, target, newRot)
+}
+
+func (g *MoveGenerator) GenerateSwap(idxA int, a *entity.Entity, idxB int, b *entity.Entity) director.MoveOp {
+	return director.SwapOp(idxA, a, idxB, b)
 }
 
 func (g *MoveGenerator) randomShiftDelta() (dx, dy, dz int64) {
@@ -87,18 +77,19 @@ func (g *MoveGenerator) randomShiftDelta() (dx, dy, dz int64) {
 	return dx, dy, dz
 }
 
-func (g *MoveGenerator) NextRandom(state *director.State) director.Move {
-	if len(state.Entities) == 0 || g.totalWeight <= 0 {
-		return nil
+func (g *MoveGenerator) NextRandom(state *director.State) (director.MoveOp, bool) {
+	n := len(state.Entities)
+	if n == 0 || g.totalWeight <= 0 {
+		return director.MoveOp{}, false
 	}
 
-	target := state.Entities[g.rnd.Intn(len(state.Entities))]
+	idxA := g.rnd.Intn(n)
+	target := state.Entities[idxA]
 	val := g.rnd.Intn(g.totalWeight)
 
-	// Roulette wheel selection
 	if val < g.weights.ShiftWeight {
 		dx, dy, dz := g.randomShiftDelta()
-		return g.GenerateShift(target, dx, dy, dz)
+		return g.GenerateShift(idxA, target, dx, dy, dz), true
 	}
 	val -= g.weights.ShiftWeight
 
@@ -108,18 +99,29 @@ func (g *MoveGenerator) NextRandom(state *director.State) director.Move {
 			Y: g.randomInt64(g.minY, g.maxY),
 			Z: g.randomInt64(g.minZ, g.maxZ),
 		}
-		return g.GenerateTeleport(target, pt)
+		return g.GenerateTeleport(idxA, target, pt), true
+	}
+	val -= g.weights.TeleportWeight
+
+	if val < g.weights.RotateWeight {
+		if target.Def == nil || !target.Def.RotationMask.CanRotate() {
+			dx, dy, dz := g.randomShiftDelta()
+			return g.GenerateShift(idxA, target, dx, dy, dz), true
+		}
+		avail := target.Def.RotationMask.Without(target.GetRotation())
+		newRot, _ := avail.Nth(g.rnd.Intn(avail.Count()))
+		return g.GenerateRotation(idxA, target, newRot), true
 	}
 
-	if !target.Def.RotationMask.CanRotate() {
+	if n < 2 {
 		dx, dy, dz := g.randomShiftDelta()
-		return g.GenerateShift(target, dx, dy, dz)
+		return g.GenerateShift(idxA, target, dx, dy, dz), true
 	}
-
-	oldRot := target.GetRotation()
-	avail := target.Def.RotationMask.Without(oldRot)
-	newRot, _ := avail.Nth(g.rnd.Intn(avail.Count()))
-	return g.GenerateRotation(target, newRot)
+	idxB := g.rnd.Intn(n - 1)
+	if idxB >= idxA {
+		idxB++
+	}
+	return g.GenerateSwap(idxA, target, idxB, state.Entities[idxB]), true
 }
 
 func (g *MoveGenerator) randomInt64(min, max int64) int64 {
