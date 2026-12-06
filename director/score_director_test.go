@@ -209,3 +209,59 @@ func TestScoreDirector(t *testing.T) {
 		RunDirectorTest(t, tc)
 	}
 }
+
+func TestScoreDirectorZeroAllocs(t *testing.T) {
+	RunDirectorTest(t, DirectorTestCase{
+		Name: "ApplyMove and RevertMove perform zero heap allocations",
+		Entities: []entity.TestEntity{
+			{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 4, H: 2, D: 2},
+			{ID: 2, Anchor: geometry.Point64{X: 3, Y: 0, Z: 0}, W: 4, H: 2, D: 2},
+			{ID: 3, Anchor: geometry.Point64{X: 12, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
+		},
+		Rules: []rules.Rule{
+			&rules.NoCollisionRule{
+				Target:   rules.Selector{MatchAny: true},
+				Obstacle: rules.Selector{MatchAny: true},
+			},
+			&rules.SeparationRule{
+				Target:      rules.Selector{MatchAny: true},
+				Obstacle:    rules.Selector{MatchAny: true},
+				MinDistance: 3,
+			},
+		},
+		Run: func(t *testing.T, rig *TestRig) {
+			p0 := director.PoseOf(rig.Entities[0])
+			p1 := director.PoseOf(rig.Entities[1])
+
+			shift := director.SingleMove(director.MoveShift, director.Edit{
+				Entity: 0,
+				Before: p0,
+				After:  director.Pose{X: p0.X + 1, Y: p0.Y + 1, Z: p0.Z, Rot: p0.Rot},
+			})
+			swap := director.SwapMove(
+				director.Edit{Entity: 0, Before: p0, After: p1},
+				director.Edit{Entity: 1, Before: p1, After: p0},
+			)
+
+			// warm up scratch buffers once before measuring allocations
+			rig.Director.ApplyMove(shift)
+			rig.Director.RevertMove(shift)
+			rig.Director.ApplyMove(swap)
+			rig.Director.RevertMove(swap)
+
+			if allocs := testing.AllocsPerRun(100, func() {
+				_ = rig.Director.ApplyMove(shift)
+				rig.Director.RevertMove(shift)
+			}); allocs != 0 {
+				t.Errorf("SingleMove Apply+Revert allocated %.2f times/op, want 0", allocs)
+			}
+
+			if allocs := testing.AllocsPerRun(100, func() {
+				_ = rig.Director.ApplyMove(swap)
+				rig.Director.RevertMove(swap)
+			}); allocs != 0 {
+				t.Errorf("SwapMove Apply+Revert allocated %.2f times/op, want 0", allocs)
+			}
+		},
+	})
+}
