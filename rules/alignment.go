@@ -75,6 +75,9 @@ func (r *AlignmentRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float
 		if diff < 0 {
 			diff = -diff
 		}
+		if diff > r.Radius {
+			continue
+		}
 
 		if diff < minDiff {
 			minDiff = diff

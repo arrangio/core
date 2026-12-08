@@ -56,8 +56,9 @@ func (r *ZoneExclusionRule) ComputeForce(subject *entity.Entity, forceCtx *Force
 		subMin, subMax = subject.WorldBounds()
 	}
 
+	subFp := subject.AsFootprint()
 	for _, z := range forceCtx.Zones {
-		if !r.Zone.MatchesZone(z) {
+		if !r.Zone.MatchesZone(z) || !collision.CheckCollision(&subFp, &z.Footprint) {
 			continue
 		}
 

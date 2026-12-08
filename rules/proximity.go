@@ -74,7 +74,7 @@ func (r *ProximityRule) ComputeForce(subject *entity.Entity, forceCtx *ForceCont
 		return accum
 	}
 	anchor := subject.State.Anchor
-	minDistSq := int64(math.MaxInt64)
+	minDistSq := math.Inf(1)
 	var bestNeighbor *entity.Entity
 
 	for _, neighbor := range forceCtx.Neighbors {
@@ -82,27 +82,30 @@ func (r *ProximityRule) ComputeForce(subject *entity.Entity, forceCtx *ForceCont
 			continue
 		}
 		nAnchor := neighbor.State.Anchor
-		dx := anchor.X - nAnchor.X
-		dy := anchor.Y - nAnchor.Y
-		dz := anchor.Z - nAnchor.Z
-		distSq := (dx * dx) + (dy * dy) + (dz * dz)
+		dx := float64(anchor.X - nAnchor.X)
+		dy := float64(anchor.Y - nAnchor.Y)
+		dz := float64(anchor.Z - nAnchor.Z)
+		distSq := dx*dx + dy*dy + dz*dz
 		if distSq < minDistSq {
 			minDistSq = distSq
 			bestNeighbor = neighbor
 		}
 	}
 
-	if bestNeighbor != nil {
-		nAnchor := bestNeighbor.State.Anchor
-		accum.DX = nAnchor.X - anchor.X
-		accum.DY = nAnchor.Y - anchor.Y
-		accum.DZ = nAnchor.Z - anchor.Z
-		dist := int64(math.Round(math.Sqrt(float64(minDistSq))))
-		if dist > r.MaxDist {
-			accum.Penalty = r.MaxDist
-		} else {
-			accum.Penalty = dist
-		}
+	if bestNeighbor == nil {
+		accum.Penalty = r.MaxDist
+		return accum
+	}
+
+	nAnchor := bestNeighbor.State.Anchor
+	accum.DX = nAnchor.X - anchor.X
+	accum.DY = nAnchor.Y - anchor.Y
+	accum.DZ = nAnchor.Z - anchor.Z
+	dist := int64(math.Round(math.Sqrt(minDistSq)))
+	if dist > r.MaxDist {
+		accum.Penalty = r.MaxDist
+	} else {
+		accum.Penalty = dist
 	}
 
 	return accum
