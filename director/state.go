@@ -18,8 +18,11 @@ type State struct {
 	LocalSpatialRules []BoundRule        // rules depending on nearby entities in `EntityGrid`
 	RuleCtx           *rules.RuleContext // reusable query buffers passed into `Rule.Evaluate`
 	MaxRadius         int64              // largest `MaxInfluenceRadius` among `LocalSpatialRules`
+	Domains           []PlacementDomain  // optional per-entity placement domain
+	SlotGroups        []*SlotGroup       // discrete slot groups referenced by `DomainSlots`
 
 	rotationMasks []geometry.RotationMask // cached `Def.RotationMask` per entity in `Entities`
+	entitySlots   []int32                 // current slot index per entity (`NoSlot` if none)
 }
 
 // `BindHard` wraps raw rules into mandatory `BoundRule` values with weight 1.0
@@ -66,6 +69,11 @@ func NewState(
 		}
 	}
 
+	entitySlots := make([]int32, len(movable))
+	for i := range movable {
+		entitySlots[i] = NoSlot
+	}
+
 	return &State{
 		EntityGrid:        eGrid,
 		ZoneGrid:          zGrid,
@@ -81,10 +89,49 @@ func NewState(
 		},
 		MaxRadius:     maxRadius,
 		rotationMasks: rotationMasks,
+		entitySlots:   entitySlots,
 	}
 }
 
 // `RotationMasks` returns the rotation masks slice in the same order as `State.Entities`
 func (s *State) RotationMasks() []geometry.RotationMask {
 	return s.rotationMasks
+}
+
+// `SetPlacement` binds each `State.Entities[i]` to its allowed `domains[i]` and shared `slotGroups`
+func (s *State) SetPlacement(domains []PlacementDomain, slotGroups []*SlotGroup) {
+	s.Domains = domains
+	s.SlotGroups = slotGroups
+}
+
+// `IsPlaced` reports whether `State.Entities[entityIdx]` is currently placed on the scene
+func (s *State) IsPlaced(entityIdx int) bool {
+	return s.Entities[entityIdx].State.Placed
+}
+
+// `SlotOf` returns the current slot index of `State.Entities[entityIdx]` or `NoSlot`
+func (s *State) SlotOf(entityIdx int) int32 {
+	if len(s.entitySlots) == 0 {
+		return NoSlot
+	}
+	return s.entitySlots[entityIdx]
+}
+
+// `PoseOf` returns the complete `Pose` of `State.Entities[entityIdx]`
+func (s *State) PoseOf(entityIdx int) Pose {
+	p := PoseOf(s.Entities[entityIdx])
+	p.Slot = s.SlotOf(entityIdx)
+	return p
+}
+
+// `SetEntityPlacement` initializes slot and placed flags for `entityIdx` and syncs `SlotGroup`
+func (s *State) SetEntityPlacement(entityIdx int, slot int32, placed bool) {
+	s.Entities[entityIdx].State.Placed = placed
+	if len(s.entitySlots) == len(s.Entities) {
+		s.entitySlots[entityIdx] = slot
+	}
+	if placed && slot != NoSlot && entityIdx < len(s.Domains) && s.Domains[entityIdx].Kind == DomainSlots {
+		sg := s.SlotGroups[s.Domains[entityIdx].SlotGroup]
+		sg.Occupy(slot, int32(entityIdx)) // #nosec G115 -- entity count fits in int32
+	}
 }

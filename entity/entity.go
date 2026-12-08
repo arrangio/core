@@ -44,6 +44,7 @@ func NewEntityDef(isStatic bool, rotationMask geometry.RotationMask, props []flo
 type EntityState struct {
 	Anchor       geometry.Point64
 	Rotation     uint8
+	Placed       bool
 	rotatedShape geometry.RotatedShape
 }
 
@@ -68,6 +69,7 @@ func NewEntity(def *EntityDef, id uint64, tagMask tags.Mask, anchor geometry.Poi
 		Def:  def,
 		State: &EntityState{
 			Anchor:       anchor,
+			Placed:       true,
 			rotatedShape: *geometry.NewRotatedShape(baseShape),
 		},
 	}

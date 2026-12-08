@@ -34,6 +34,21 @@ type DirectorTestCase struct {
 	Run      func(t *testing.T, rig *TestRig)
 }
 
+func newTestDirector(
+	tb testing.TB,
+	entities []entity.TestEntity,
+	zoneCfgs []zones.TestZone,
+	rawRules []rules.Rule,
+) (*director.State, *director.ScoreDirector) {
+	tb.Helper()
+	rig := NewTestRig(tb, DirectorTestCase{
+		Entities: entities,
+		Zones:    zoneCfgs,
+		Rules:    rawRules,
+	})
+	return rig.State, rig.Director
+}
+
 func NewTestRig(tb testing.TB, tc DirectorTestCase) *TestRig {
 	tb.Helper()
 
