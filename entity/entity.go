@@ -29,6 +29,9 @@ func (d *EntityDef) initRotatedBounds() {
 }
 
 func NewEntityDef(isStatic bool, rotationMask geometry.RotationMask, props []float64, shape geometry.Shape, facings *geometry.Facings) *EntityDef {
+	if rs, ok := shape.(*geometry.RotatedShape); ok {
+		shape = rs.Unwrap()
+	}
 	def := &EntityDef{
 		IsStatic:     isStatic,
 		RotationMask: rotationMask,
@@ -155,6 +158,9 @@ func (e *Entity) fallbackBounds(rotation uint8) (geometry.Point, geometry.Point)
 }
 
 func (e *Entity) BoundsAt(anchor geometry.Point64, rotation uint8) (geometry.Point64, geometry.Point64) {
+	if e.Def == nil {
+		return anchor, anchor
+	}
 	if rotation >= 24 {
 		rotation = 0
 	}

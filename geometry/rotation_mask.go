@@ -31,6 +31,7 @@ func axisRotationMask(axis uint8) RotationMask {
 
 // return true if entity can rotate, false otherwise
 func (m RotationMask) CanRotate() bool {
+	m &= RotAll24
 	return (m & (m - 1)) != 0
 }
 
