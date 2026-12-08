@@ -193,3 +193,24 @@ func TestQueryBuf_ConcurrentReads(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestQueryBuf_CellBoundary(t *testing.T) {
+	g, err := grid.NewGrid[*entity.Entity](3, 0, 0, 0, 64, 64, 64, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := entity.BuildTestEntity(entity.TestEntity{
+		ID:     1,
+		Anchor: geometry.Point64{X: 8, Y: 0, Z: 0},
+		W:      2, H: 2, D: 2,
+	})
+	if !g.Insert(e) {
+		t.Fatal("Insert failed")
+	}
+
+	qctx := grid.NewQueryContext[*entity.Entity](8)
+	res := g.QueryBuf(geometry.Point64{X: 0, Y: 0, Z: 0}, geometry.Point64{X: 8, Y: 8, Z: 8}, qctx)
+	if len(res) != 1 || res[0].ID != 1 {
+		t.Fatalf("expected [entity 1] on closed boundary [0..8], got %v", res)
+	}
+}

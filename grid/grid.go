@@ -467,7 +467,7 @@ func (qc *QueryContext[T]) insertHash(id uint64) bool {
 	}
 }
 
-// QueryBuf queries all entities intersecting the search bounding box using a thread-local QueryContext.
+// QueryBuf queries all entities whose [minB, maxB] bounds intersect the closed box [searchMin, searchMax].
 // It does not mutate Grid state or entity state, making it safe for concurrent reads across goroutines.
 func (g *Grid[T]) QueryBuf(searchMin, searchMax geometry.Point64, qctx *QueryContext[T]) []T {
 	if qctx == nil {
@@ -476,7 +476,7 @@ func (g *Grid[T]) QueryBuf(searchMin, searchMax geometry.Point64, qctx *QueryCon
 	qctx.Reset()
 
 	minX, minY, minZ := g.worldToCell(searchMin.X, searchMin.Y, searchMin.Z)
-	maxX, maxY, maxZ := g.maxBoundsToCell(searchMin, searchMax)
+	maxX, maxY, maxZ := g.worldToCell(searchMax.X, searchMax.Y, searchMax.Z)
 
 	minX = max(0, minX)
 	minY = max(0, minY)
