@@ -103,6 +103,7 @@ type ForceSolver struct {
 	rng           *rand.Rand
 	stopCh        chan struct{}
 	workerWg      sync.WaitGroup
+	solveWg       sync.WaitGroup
 	closed        atomic.Bool
 }
 
@@ -526,6 +527,8 @@ func (s *ForceSolver) Solve() SolveResult {
 			Reason:   ReasonSolverIsClosed,
 		}
 	}
+	s.solveWg.Add(1)
+	defer s.solveWg.Done()
 	alpha := s.Config.InitialAlpha
 	stagnantStreak := 0
 	reheats := 0
@@ -544,8 +547,11 @@ func (s *ForceSolver) Solve() SolveResult {
 	}
 
 	for i, e := range s.entities {
+		if e == nil {
+			continue
+		}
 		s.boundsMin[i], s.boundsMax[i] = e.WorldBounds()
-		if e != nil && e.State != nil {
+		if e.State != nil {
 			s.anchorX[i] = e.State.Anchor.X
 			s.anchorY[i] = e.State.Anchor.Y
 			s.anchorZ[i] = e.State.Anchor.Z
@@ -648,6 +654,7 @@ func (s *ForceSolver) Close() error {
 	if !s.closed.CompareAndSwap(false, true) {
 		return nil
 	}
+	s.solveWg.Wait()
 	close(s.stopCh)
 	s.workerWg.Wait()
 	return nil
