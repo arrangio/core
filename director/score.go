@@ -104,17 +104,22 @@ func (b BoundRule) Weight() float64 {
 	return b.weight
 }
 
-// `EvaluateScore` converts a raw `violation >= 0` into a fixed-point `Score`
-func (b BoundRule) EvaluateScore(violation float64) Score {
-	if violation <= 0 || math.IsNaN(violation) || b.weight <= 0 {
+// `scoreViolation` converts a raw `violation >= 0` into a fixed-point `Score`
+func scoreViolation(violation float64, isHard bool, weight float64) Score {
+	if violation <= 0 || math.IsNaN(violation) || weight <= 0 {
 		return Score{}
 	}
-	scaled := scaleToInt64(violation * b.weight)
-	if b.IsHard {
+	scaled := scaleToInt64(violation * weight)
+	if isHard {
 		if scaled < 1 {
 			scaled = 1
 		}
 		return Score{Hard: scaled}
 	}
 	return Score{Soft: scaled}
+}
+
+// `EvaluateScore` converts a raw `violation >= 0` into a fixed-point `Score`
+func (b BoundRule) EvaluateScore(violation float64) Score {
+	return scoreViolation(violation, b.IsHard, b.weight)
 }
