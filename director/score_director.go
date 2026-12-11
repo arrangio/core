@@ -12,18 +12,29 @@ type ScoreDirector struct {
 	affectedBuffer []*entity.Entity                   // reusable list of entities whose score may change after a move
 	qctx           *grid.QueryContext[*entity.Entity] // buffer for `EntityGrid.QueryBuf` calls inside `collectAffected`
 	affectedSeen   *grid.QueryContext[*entity.Entity] // tracks seen entity IDs across old and new search boxes to avoid duplicates
+	termStamp      []uint32                           // epoch marks per term id to deduplicate multi-edit moves
+	termEpoch      uint32                             // current deduplication epoch
+	termBuf        []uint32                           // reusable buffer of unique touched term ids
 }
 
 func NewScoreDirector(state *State) *ScoreDirector {
+	var termStamp []uint32
+	var termBuf []uint32
+	if state != nil && state.Relational != nil {
+		termStamp = make([]uint32, len(state.Relational.Terms))
+		termBuf = make([]uint32, 0, state.Relational.MaxTermBufCap)
+	}
 	return &ScoreDirector{
 		State:          state,
 		affectedBuffer: make([]*entity.Entity, 0, 32),
 		qctx:           grid.NewQueryContext[*entity.Entity](64),
 		affectedSeen:   grid.NewQueryContext[*entity.Entity](64),
+		termStamp:      termStamp,
+		termBuf:        termBuf,
 	}
 }
 
-// `CalculateTotalScore` sums `BoundRule.EvaluateScore` across all placed movable entities
+// `CalculateTotalScore` sums `BoundRule.EvaluateScore` across all placed movable entities and relational terms
 func (sd *ScoreDirector) CalculateTotalScore() Score {
 	var total Score
 
@@ -36,38 +47,71 @@ func (sd *ScoreDirector) CalculateTotalScore() Score {
 		}
 	}
 
+	if plan := sd.State.Relational; plan != nil {
+		for tid := uint32(0); tid < uint32(len(plan.Terms)); tid++ {
+			total = total.Add(plan.evalTerm(tid, sd.State.AllEntities))
+		}
+	}
+
 	return total
 }
 
 // `ApplyMove` atomically applies all edits in `m` and returns the exact score delta
 func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 	edits := m.Edits[:m.Count]
+	hasLocal := len(sd.State.LocalSpatialRules) > 0
+	hasRel := sd.State.Relational != nil && len(sd.State.Relational.Terms) > 0
 
-	if len(sd.State.LocalSpatialRules) == 0 {
+	if !hasLocal && !hasRel {
 		oldScore := sd.evalUnary(edits)
 		sd.applyEdits(edits, false)
 		return sd.evalUnary(edits).Sub(oldScore)
 	}
 
-	sd.affectedSeen.Reset()
-	sd.affectedBuffer = sd.affectedBuffer[:0]
-
-	for _, ed := range edits {
-		e := sd.State.Entities[ed.Entity]
-		sd.addAffectedEntity(e)
-		if ed.Before.Placed {
-			oldMin, oldMax := e.BoundsAt(geometry.Point64{X: ed.Before.X, Y: ed.Before.Y, Z: ed.Before.Z}, ed.Before.Rot)
-			sd.addNeighborsInBox(oldMin, oldMax)
-		}
-		if ed.After.Placed {
-			newMin, newMax := e.BoundsAt(geometry.Point64{X: ed.After.X, Y: ed.After.Y, Z: ed.After.Z}, ed.After.Rot)
-			sd.addNeighborsInBox(newMin, newMax)
+	var touchedTerms []uint32
+	if hasRel {
+		if len(edits) == 1 {
+			touchedTerms = sd.State.Relational.CSR.TermsOf(edits[0].Entity)
+		} else {
+			touchedTerms = sd.collectTerms(edits)
 		}
 	}
 
-	oldScore := sd.evalUnary(edits).Add(sd.evalLocal(sd.affectedBuffer))
+	if hasLocal {
+		sd.affectedSeen.Reset()
+		sd.affectedBuffer = sd.affectedBuffer[:0]
+
+		for _, ed := range edits {
+			e := sd.State.Entities[ed.Entity]
+			sd.addAffectedEntity(e)
+			if ed.Before.Placed {
+				oldMin, oldMax := e.BoundsAt(geometry.Point64{X: ed.Before.X, Y: ed.Before.Y, Z: ed.Before.Z}, ed.Before.Rot)
+				sd.addNeighborsInBox(oldMin, oldMax)
+			}
+			if ed.After.Placed {
+				newMin, newMax := e.BoundsAt(geometry.Point64{X: ed.After.X, Y: ed.After.Y, Z: ed.After.Z}, ed.After.Rot)
+				sd.addNeighborsInBox(newMin, newMax)
+			}
+		}
+	}
+
+	oldScore := sd.evalUnary(edits)
+	if hasLocal {
+		oldScore = oldScore.Add(sd.evalLocal(sd.affectedBuffer))
+	}
+	if hasRel {
+		oldScore = oldScore.Add(sd.evalRelational(touchedTerms))
+	}
+
 	sd.applyEdits(edits, false)
-	newScore := sd.evalUnary(edits).Add(sd.evalLocal(sd.affectedBuffer))
+
+	newScore := sd.evalUnary(edits)
+	if hasLocal {
+		newScore = newScore.Add(sd.evalLocal(sd.affectedBuffer))
+	}
+	if hasRel {
+		newScore = newScore.Add(sd.evalRelational(touchedTerms))
+	}
 
 	return newScore.Sub(oldScore)
 }
@@ -173,4 +217,47 @@ func (sd *ScoreDirector) addNeighborsInBox(minPt, maxPt geometry.Point64) {
 	for _, e := range buf {
 		sd.addAffectedEntity(e)
 	}
+}
+
+// `ensureRelationalBuffers` lazily grows `termStamp` and `termBuf` when a plan is attached after `NewScoreDirector`
+func (sd *ScoreDirector) ensureRelationalBuffers() {
+	plan := sd.State.Relational
+	if len(sd.termStamp) < len(plan.Terms) {
+		sd.termStamp = make([]uint32, len(plan.Terms))
+		sd.termEpoch = 0
+	}
+	if cap(sd.termBuf) < plan.MaxTermBufCap {
+		sd.termBuf = make([]uint32, 0, plan.MaxTermBufCap)
+	}
+}
+
+// `collectTerms` gathers unique relational term ids touched by `edits` using epoch stamping
+func (sd *ScoreDirector) collectTerms(edits []Edit) []uint32 {
+	sd.ensureRelationalBuffers()
+	sd.termEpoch++
+	if sd.termEpoch == 0 {
+		clear(sd.termStamp)
+		sd.termEpoch = 1
+	}
+	sd.termBuf = sd.termBuf[:0]
+	for _, ed := range edits {
+		for _, tid := range sd.State.Relational.CSR.TermsOf(ed.Entity) {
+			if sd.termStamp[tid] == sd.termEpoch {
+				continue
+			}
+			sd.termStamp[tid] = sd.termEpoch
+			sd.termBuf = append(sd.termBuf, tid)
+		}
+	}
+	return sd.termBuf
+}
+
+// `evalRelational` sums scores for the relational terms listed in `termIDs`
+func (sd *ScoreDirector) evalRelational(termIDs []uint32) Score {
+	plan := sd.State.Relational
+	var total Score
+	for _, tid := range termIDs {
+		total = total.Add(plan.evalTerm(tid, sd.State.AllEntities))
+	}
+	return total
 }

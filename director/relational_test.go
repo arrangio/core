@@ -8,6 +8,8 @@ import (
 
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
+	"github.com/arrangio/core/grid"
+	"github.com/arrangio/core/rules"
 )
 
 // `fixedMetric` is a fake `geometry.Metric` that always returns `val` for testing custom metrics
@@ -144,4 +146,176 @@ func TestEvalTermDistanceAndCustom(t *testing.T) {
 			}
 		})
 	}
+}
+
+func setupRelational(t *testing.T, entities []*entity.Entity, rawRules []rules.Rule, terms []RelTerm, evals ...PairEvaluator) (*State, *ScoreDirector) {
+	t.Helper()
+	g, err := grid.NewGrid[*entity.Entity](3, -1000, -1000, -1000, 1000, 1000, 1000, 100)
+	if err != nil {
+		t.Fatalf("NewGrid failed: %v", err)
+	}
+	for _, e := range entities {
+		if e.State.Placed && !g.Insert(e) {
+			t.Fatalf("grid insert failed for entity %d", e.ID)
+		}
+	}
+	st := NewState(g, nil, entities, BindHard(rawRules))
+	if terms != nil {
+		csr, maxCap := buildCSR(len(st.Entities), terms)
+		if err := st.SetRelational(&RelationalPlan{
+			Terms:         terms,
+			CSR:           csr,
+			CustomEvals:   evals,
+			MaxTermBufCap: maxCap,
+		}); err != nil {
+			t.Fatalf("SetRelational failed: %v", err)
+		}
+	}
+	return st, NewScoreDirector(st)
+}
+
+func TestStateSetRelationalValidation(t *testing.T) {
+	all := []*entity.Entity{
+		entity.BuildTestEntity(entity.TestEntity{ID: 1, W: 2, H: 2, D: 2}),
+		entity.BuildTestEntity(entity.TestEntity{ID: 2, IsStatic: true, Anchor: geometry.Point64{X: 10}, W: 2, H: 2, D: 2}),
+	}
+	st, _ := setupRelational(t, all, nil, nil)
+
+	if len(st.Entities) != 1 || len(st.AllEntities) != 2 {
+		t.Fatalf("unexpected slices: movable=%d all=%d", len(st.Entities), len(st.AllEntities))
+	}
+	if err := st.SetRelational(nil); err != nil {
+		t.Fatalf("SetRelational(nil): %v", err)
+	}
+	if err := st.SetRelational(&RelationalPlan{CSR: CSR{Offsets: []uint32{0}}}); err == nil {
+		t.Fatalf("expected error on mismatched CSR offsets length")
+	}
+
+	badTerms := []RelTerm{{A: 0, B: 2, Kind: RelDistance}}
+	badCSR, _ := buildCSR(1, badTerms)
+	if err := st.SetRelational(&RelationalPlan{Terms: badTerms, CSR: badCSR}); err == nil {
+		t.Fatalf("expected error on out-of-range entity index")
+	}
+
+	goodTerms := []RelTerm{{A: 0, B: 1, Param1: 5, Weight: 1, AuxID: metricL2, Kind: RelDistance}}
+	goodCSR, maxCap := buildCSR(1, goodTerms)
+	if err := st.SetRelational(&RelationalPlan{Terms: goodTerms, CSR: goodCSR, MaxTermBufCap: maxCap}); err != nil {
+		t.Fatalf("SetRelational(good): %v", err)
+	}
+}
+
+func TestScoreDirectorRelational(t *testing.T) {
+	t.Run("SwapOp no double count", func(t *testing.T) {
+		e0 := entity.BuildTestEntity(entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0}, W: 2, H: 2, D: 2})
+		e1 := entity.BuildTestEntity(entity.TestEntity{ID: 2, Anchor: geometry.Point64{X: 10}, W: 2, H: 2, D: 2})
+		e2 := entity.BuildTestEntity(entity.TestEntity{ID: 3, Anchor: geometry.Point64{X: 30}, W: 2, H: 2, D: 2})
+		_, sd := setupRelational(t, []*entity.Entity{e0, e1, e2}, nil, []RelTerm{
+			{A: 0, B: 1, Weight: 1, AuxID: metricL1, Kind: RelDistance},
+			{A: 1, B: 2, Weight: 2, AuxID: metricL1, Kind: RelDistance},
+		})
+
+		before := sd.CalculateTotalScore()
+		swap := SwapOp(0, e0, 1, e1)
+		delta := sd.ApplyMove(swap)
+		if after := sd.CalculateTotalScore(); delta != after.Sub(before) {
+			t.Fatalf("delta=%+v != actual=%+v", delta, after.Sub(before))
+		}
+		sd.RevertMove(swap)
+		if got := sd.CalculateTotalScore(); got != before {
+			t.Fatalf("reverted=%+v != before=%+v", got, before)
+		}
+	})
+
+	t.Run("static entity", func(t *testing.T) {
+		s0 := entity.BuildTestEntity(entity.TestEntity{ID: 2, IsStatic: true, Anchor: geometry.Point64{X: 0}, W: 2, H: 2, D: 2})
+		e0 := entity.BuildTestEntity(entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 10}, W: 2, H: 2, D: 2})
+		st, sd := setupRelational(t, []*entity.Entity{s0, e0}, nil, []RelTerm{
+			{A: 0, B: 1, Param1: 5, Weight: 1, AuxID: metricL1, Kind: RelDistance, IsHard: true},
+		})
+		if st.Entities[0].ID != 1 || st.AllEntities[1].ID != 2 {
+			t.Fatalf("AllEntities ordering wrong: movable=%v all=%v", st.Entities, st.AllEntities)
+		}
+
+		before := sd.CalculateTotalScore()
+		shift := ShiftOp(0, e0, -5, 0, 0)
+		delta := sd.ApplyMove(shift)
+		if after := sd.CalculateTotalScore(); delta != (Score{Hard: -5 * ScoreScale}) || after != (Score{}) {
+			t.Fatalf("delta=%+v after=%+v", delta, after)
+		}
+		sd.RevertMove(shift)
+		if got := sd.CalculateTotalScore(); got != before {
+			t.Fatalf("reverted=%+v != before=%+v", got, before)
+		}
+	})
+
+	t.Run("PlaceOp and UnplaceOp", func(t *testing.T) {
+		e0 := entity.BuildTestEntity(entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0}, W: 2, H: 2, D: 2})
+		e1 := entity.BuildTestEntity(entity.TestEntity{ID: 2, Anchor: geometry.Point64{X: 10}, W: 2, H: 2, D: 2})
+		e1.State.Placed = false
+		st, sd := setupRelational(t, []*entity.Entity{e0, e1}, nil, []RelTerm{
+			{A: 0, B: 1, Weight: 1, AuxID: metricL1, Kind: RelDistance},
+			{A: 0, B: 1, Weight: 2, AuxID: 0, Kind: RelCustom, Flags: RelFlagEvalUnplaced, IsHard: true},
+		}, coPlacedEval{})
+
+		before := sd.CalculateTotalScore()
+		if before != (Score{Hard: 2 * ScoreScale}) {
+			t.Fatalf("initial=%+v, want Hard=20000", before)
+		}
+
+		d1 := sd.ApplyMove(PlaceOp(st, 1, Pose{X: 4, Placed: true}))
+		afterPlace := sd.CalculateTotalScore()
+		if d1 != afterPlace.Sub(before) || afterPlace != (Score{Soft: 4 * ScoreScale}) {
+			t.Fatalf("PlaceOp delta=%+v after=%+v", d1, afterPlace)
+		}
+
+		d2 := sd.ApplyMove(UnplaceOp(st, 1))
+		if afterUnplace := sd.CalculateTotalScore(); d2 != afterUnplace.Sub(afterPlace) || afterUnplace != before {
+			t.Fatalf("UnplaceOp delta=%+v after=%+v", d2, afterUnplace)
+		}
+	})
+
+	t.Run("CSR-only mode", func(t *testing.T) {
+		e0 := entity.BuildTestEntity(entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0}, W: 2, H: 2, D: 2})
+		e1 := entity.BuildTestEntity(entity.TestEntity{ID: 2, Anchor: geometry.Point64{X: 6}, W: 2, H: 2, D: 2})
+		unary := []rules.Rule{
+			&rules.ContainmentRule{
+				Target: rules.Selector{MatchAny: true},
+				Min:    geometry.Point64{X: -10, Y: -10, Z: -10},
+				Max:    geometry.Point64{X: 100, Y: 100, Z: 100},
+			},
+		}
+		st, sd := setupRelational(t, []*entity.Entity{e0, e1}, unary, []RelTerm{
+			{A: 0, B: 1, Param1: 4, Weight: 1, AuxID: metricL1, Kind: RelDistance},
+		})
+		if len(st.LocalSpatialRules) != 0 {
+			t.Fatalf("expected 0 LocalSpatialRules, got %d", len(st.LocalSpatialRules))
+		}
+
+		before := sd.CalculateTotalScore()
+		shift := ShiftOp(0, e0, 2, 0, 0)
+		delta := sd.ApplyMove(shift)
+		if after := sd.CalculateTotalScore(); delta != after.Sub(before) || after != (Score{}) {
+			t.Fatalf("delta=%+v after=%+v", delta, after)
+		}
+		sd.RevertMove(shift)
+		if got := sd.CalculateTotalScore(); got != before {
+			t.Fatalf("reverted=%+v != before=%+v", got, before)
+		}
+	})
+
+	t.Run("epoch wrap", func(t *testing.T) {
+		e0 := entity.BuildTestEntity(entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 0}, W: 2, H: 2, D: 2})
+		e1 := entity.BuildTestEntity(entity.TestEntity{ID: 2, Anchor: geometry.Point64{X: 8}, W: 2, H: 2, D: 2})
+		_, sd := setupRelational(t, []*entity.Entity{e0, e1}, nil, []RelTerm{
+			{A: 0, B: 1, Weight: 1, AuxID: metricL1, Kind: RelDistance},
+		})
+		sd.termEpoch = math.MaxUint32
+		sd.termStamp[0] = math.MaxUint32
+
+		before := sd.CalculateTotalScore()
+		delta := sd.ApplyMove(SwapOp(0, e0, 1, e1))
+		if after := sd.CalculateTotalScore(); delta != after.Sub(before) || sd.termEpoch != 1 {
+			t.Fatalf("delta=%+v actual=%+v epoch=%d", delta, after.Sub(before), sd.termEpoch)
+		}
+	})
 }

@@ -1,6 +1,8 @@
 package director
 
 import (
+	"fmt"
+
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 	"github.com/arrangio/core/grid"
@@ -12,10 +14,12 @@ import (
 type State struct {
 	EntityGrid        *grid.Grid[*entity.Entity]
 	ZoneGrid          *grid.Grid[*zones.Zone]
-	Entities          []*entity.Entity   // only movable entities
+	AllEntities       []*entity.Entity   // `[movable..., static...]`
+	Entities          []*entity.Entity   // prefix of `AllEntities` containing only movable entities
 	BoundRules        []BoundRule        // all active bound rules
 	UnaryRules        []BoundRule        // rules depending only on the subject entity and static zones
 	LocalSpatialRules []BoundRule        // rules depending on nearby entities in `EntityGrid`
+	Relational        *RelationalPlan    // compiled static-graph pairwise constraints
 	RuleCtx           *rules.RuleContext // reusable query buffers passed into `Rule.Evaluate`
 	MaxRadius         int64              // largest `MaxInfluenceRadius` among `LocalSpatialRules`
 	Domains           []PlacementDomain  // optional per-entity placement domain
@@ -42,15 +46,21 @@ func NewState(
 	ruleSet []BoundRule,
 ) *State {
 	var movable []*entity.Entity
+	var static []*entity.Entity
 	var rotationMasks []geometry.RotationMask
 
 	for _, e := range allEntities {
 		if e.Def.IsStatic {
+			static = append(static, e)
 			continue
 		}
 		movable = append(movable, e)
 		rotationMasks = append(rotationMasks, e.Def.RotationMask)
 	}
+
+	combined := make([]*entity.Entity, 0, len(movable)+len(static))
+	combined = append(combined, movable...)
+	combined = append(combined, static...)
 
 	var unaryRules []BoundRule
 	var localRules []BoundRule
@@ -77,7 +87,8 @@ func NewState(
 	return &State{
 		EntityGrid:        eGrid,
 		ZoneGrid:          zGrid,
-		Entities:          movable,
+		AllEntities:       combined,
+		Entities:          combined[:len(movable)],
 		BoundRules:        ruleSet,
 		UnaryRules:        unaryRules,
 		LocalSpatialRules: localRules,
@@ -102,6 +113,34 @@ func (s *State) RotationMasks() []geometry.RotationMask {
 func (s *State) SetPlacement(domains []PlacementDomain, slotGroups []*SlotGroup) {
 	s.Domains = domains
 	s.SlotGroups = slotGroups
+}
+
+// `SetRelational` validates and attaches `plan` to `s`
+func (s *State) SetRelational(plan *RelationalPlan) error {
+	if plan == nil {
+		s.Relational = nil
+		return nil
+	}
+	if len(plan.CSR.Offsets) != len(s.Entities)+1 {
+		return fmt.Errorf("relational plan CSR offsets length %d does not match movable entities %d", len(plan.CSR.Offsets), len(s.Entities)+1)
+	}
+	for i, t := range plan.Terms {
+		if int(t.A) >= len(s.AllEntities) || int(t.B) >= len(s.AllEntities) {
+			return fmt.Errorf("relational term %d entity index (%d, %d) out of range %d", i, t.A, t.B, len(s.AllEntities))
+		}
+		if t.Kind == RelDistance && t.AuxID >= metricCustomBase {
+			if int(t.AuxID-metricCustomBase) >= len(plan.CustomMetrics) {
+				return fmt.Errorf("relational term %d custom metric index %d out of range", i, t.AuxID-metricCustomBase)
+			}
+		}
+		if t.Kind == RelCustom {
+			if int(t.AuxID) >= len(plan.CustomEvals) {
+				return fmt.Errorf("relational term %d custom evaluator index %d out of range", i, t.AuxID)
+			}
+		}
+	}
+	s.Relational = plan
+	return nil
 }
 
 // `IsPlaced` reports whether `State.Entities[entityIdx]` is currently placed on the scene
