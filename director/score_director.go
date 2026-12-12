@@ -48,7 +48,7 @@ func (sd *ScoreDirector) CalculateTotalScore() Score {
 	}
 
 	if plan := sd.State.Relational; plan != nil {
-		for tid := uint32(0); tid < uint32(len(plan.Terms)); tid++ {
+		for tid := uint32(0); tid < uint32(len(plan.Terms)); tid++ { // #nosec G115 -- term count fits in uint32
 			total = total.Add(plan.evalTerm(tid, sd.State.AllEntities))
 		}
 	}

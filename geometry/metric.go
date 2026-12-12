@@ -19,9 +19,9 @@ type LInfMetric struct{}
 // `AbsDiff` returns `|a - b|` as `uint64` without signed overflow
 func AbsDiff(a, b int64) uint64 {
 	if a >= b {
-		return uint64(a - b)
+		return uint64(a - b) // #nosec G115 -- two's-complement diff is exact as uint64
 	}
-	return uint64(b - a)
+	return uint64(b - a) // #nosec G115 -- two's-complement diff is exact as uint64
 }
 
 // `Distance` returns `|a.X-b.X| + |a.Y-b.Y| + |a.Z-b.Z|`

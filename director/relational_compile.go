@@ -225,7 +225,7 @@ func intern[T any](items *[]T, cache map[any]uint16, base uint16, v T) (uint16, 
 	if int(base)+len(*items) > math.MaxUint16 {
 		return 0, fmt.Errorf("custom registry limit exceeded")
 	}
-	id := base + uint16(len(*items))
+	id := base + uint16(len(*items)) // #nosec G115 -- bounded by math.MaxUint16 check above
 	*items = append(*items, v)
 	if comparable {
 		cache[v] = id
