@@ -178,9 +178,43 @@ func TestScoreDirector(t *testing.T) {
 	}
 }
 
+type zeroAllocPairEval struct{}
+
+func (zeroAllocPairEval) EvaluatePair(a, b *entity.Entity) float64 {
+	if a.State.Placed && !b.State.Placed {
+		return 1
+	}
+	if a.State.Anchor.X > b.State.Anchor.X {
+		return float64(a.State.Anchor.X - b.State.Anchor.X)
+	}
+	return 0
+}
+
+func assertZeroAllocsShiftAndSwap(t *testing.T, sd *director.ScoreDirector, shift, swap director.MoveOp) {
+	t.Helper()
+	sd.ApplyMove(shift)
+	sd.RevertMove(shift)
+	sd.ApplyMove(swap)
+	sd.RevertMove(swap)
+
+	if allocs := testing.AllocsPerRun(100, func() {
+		_ = sd.ApplyMove(shift)
+		sd.RevertMove(shift)
+	}); allocs != 0 {
+		t.Errorf("SingleMove Apply+Revert allocated %.2f times/op, want 0", allocs)
+	}
+
+	if allocs := testing.AllocsPerRun(100, func() {
+		_ = sd.ApplyMove(swap)
+		sd.RevertMove(swap)
+	}); allocs != 0 {
+		t.Errorf("SwapMove Apply+Revert allocated %.2f times/op, want 0", allocs)
+	}
+}
+
 func TestScoreDirectorZeroAllocs(t *testing.T) {
 	RunDirectorTest(t, DirectorTestCase{
-		Name: "ApplyMove and RevertMove perform zero heap allocations",
+		Name: "LocalOnly",
 		Entities: []entity.TestEntity{
 			{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 4, H: 2, D: 2},
 			{ID: 2, Anchor: geometry.Point64{X: 3, Y: 0, Z: 0}, W: 4, H: 2, D: 2},
@@ -204,32 +238,101 @@ func TestScoreDirectorZeroAllocs(t *testing.T) {
 			shift := director.SingleMove(director.MoveShift, director.Edit{
 				Entity: 0,
 				Before: p0,
-				After:  director.Pose{X: p0.X + 1, Y: p0.Y + 1, Z: p0.Z, Rot: p0.Rot},
+				After:  director.Pose{X: p0.X + 1, Y: p0.Y + 1, Z: p0.Z, Rot: p0.Rot, Slot: director.NoSlot, Placed: true},
 			})
 			swap := director.SwapMove(
 				director.Edit{Entity: 0, Before: p0, After: p1},
 				director.Edit{Entity: 1, Before: p1, After: p0},
 			)
+			assertZeroAllocsShiftAndSwap(t, rig.Director, shift, swap)
+		},
+	})
 
-			// warm up scratch buffers once before measuring allocations
-			rig.Director.ApplyMove(shift)
-			rig.Director.RevertMove(shift)
-			rig.Director.ApplyMove(swap)
-			rig.Director.RevertMove(swap)
-
-			if allocs := testing.AllocsPerRun(100, func() {
-				_ = rig.Director.ApplyMove(shift)
-				rig.Director.RevertMove(shift)
-			}); allocs != 0 {
-				t.Errorf("SingleMove Apply+Revert allocated %.2f times/op, want 0", allocs)
+	RunDirectorTest(t, DirectorTestCase{
+		Name: "CSROnly",
+		Entities: []entity.TestEntity{
+			{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
+			{ID: 2, Anchor: geometry.Point64{X: 5, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
+			{ID: 3, Anchor: geometry.Point64{X: 12, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
+			{ID: 4, Anchor: geometry.Point64{X: 20, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
+			{ID: 100, IsStatic: true, Anchor: geometry.Point64{X: 8, Y: 4, Z: 0}, W: 2, H: 2, D: 2},
+		},
+		Run: func(t *testing.T, rig *TestRig) {
+			plan, err := director.CompileRelational(rig.State, director.RelationalSpecs{
+				DistanceRules: []rules.DistanceRule{
+					{From: rules.ByID(1), To: rules.ByID(2), Bounds: rules.BandBounds(2, 8), Metric: geometry.L2Metric{}, IsHard: true, Weight: 1},
+					{From: rules.ByID(1), To: rules.ByID(100), Bounds: rules.MaxBounds(15), Metric: geometry.L1Metric{}, Weight: 1},
+					{From: rules.ByID(2), To: rules.ByID(3), Bounds: rules.MinBounds(4), Metric: geometry.LInfMetric{}, Weight: 1},
+				},
+				PairRules: []rules.PairRule{
+					{From: rules.ByID(1), To: rules.ByID(2), Eval: zeroAllocPairEval{}, Ordered: true, EvalUnplaced: true, IsHard: true, Weight: 2},
+					{From: rules.ByID(3), To: rules.ByID(4), Eval: zeroAllocPairEval{}, Ordered: true, Weight: 1},
+				},
+			})
+			if err != nil {
+				t.Fatalf("CompileRelational failed: %v", err)
 			}
-
-			if allocs := testing.AllocsPerRun(100, func() {
-				_ = rig.Director.ApplyMove(swap)
-				rig.Director.RevertMove(swap)
-			}); allocs != 0 {
-				t.Errorf("SwapMove Apply+Revert allocated %.2f times/op, want 0", allocs)
+			if err := rig.State.SetRelational(plan); err != nil {
+				t.Fatalf("SetRelational failed: %v", err)
 			}
+			sd := director.NewScoreDirector(rig.State)
+
+			shift := director.ShiftOp(0, rig.State.Entities[0], 1, 1, 0)
+			swap := director.SwapOp(0, rig.State.Entities[0], 1, rig.State.Entities[1])
+			assertZeroAllocsShiftAndSwap(t, sd, shift, swap)
+
+			unplace := director.UnplaceOp(rig.State, 1)
+			sd.ApplyMove(unplace)
+			sd.RevertMove(unplace)
+			if allocs := testing.AllocsPerRun(100, func() {
+				_ = sd.ApplyMove(unplace)
+				sd.RevertMove(unplace)
+			}); allocs != 0 {
+				t.Errorf("UnplaceOp Apply+Revert allocated %.2f times/op, want 0", allocs)
+			}
+		},
+	})
+
+	RunDirectorTest(t, DirectorTestCase{
+		Name: "LocalAndCSR",
+		Entities: []entity.TestEntity{
+			{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 4, H: 2, D: 2},
+			{ID: 2, Anchor: geometry.Point64{X: 3, Y: 0, Z: 0}, W: 4, H: 2, D: 2},
+			{ID: 3, Anchor: geometry.Point64{X: 12, Y: 0, Z: 0}, W: 2, H: 2, D: 2},
+			{ID: 100, IsStatic: true, Anchor: geometry.Point64{X: 6, Y: 6, Z: 0}, W: 2, H: 2, D: 2},
+		},
+		Rules: []rules.Rule{
+			&rules.NoCollisionRule{
+				Target:   rules.Selector{MatchAny: true},
+				Obstacle: rules.Selector{MatchAny: true},
+			},
+			&rules.SeparationRule{
+				Target:      rules.Selector{MatchAny: true},
+				Obstacle:    rules.Selector{MatchAny: true},
+				MinDistance: 3,
+			},
+		},
+		Run: func(t *testing.T, rig *TestRig) {
+			plan, err := director.CompileRelational(rig.State, director.RelationalSpecs{
+				DistanceRules: []rules.DistanceRule{
+					{From: rules.ByID(1), To: rules.ByID(2), Bounds: rules.MaxBounds(10), Metric: geometry.L2Metric{}, Weight: 1},
+					{From: rules.ByID(1), To: rules.ByID(100), Bounds: rules.MaxBounds(12), Metric: geometry.L1Metric{}, Weight: 1},
+				},
+				PairRules: []rules.PairRule{
+					{From: rules.ByID(1), To: rules.ByID(3), Eval: zeroAllocPairEval{}, Ordered: true, EvalUnplaced: true, IsHard: true, Weight: 1},
+				},
+			})
+			if err != nil {
+				t.Fatalf("CompileRelational failed: %v", err)
+			}
+			if err := rig.State.SetRelational(plan); err != nil {
+				t.Fatalf("SetRelational failed: %v", err)
+			}
+			sd := director.NewScoreDirector(rig.State)
+
+			shift := director.ShiftOp(0, rig.State.Entities[0], 1, 1, 0)
+			swap := director.SwapOp(0, rig.State.Entities[0], 1, rig.State.Entities[1])
+			assertZeroAllocsShiftAndSwap(t, sd, shift, swap)
 		},
 	})
 }
