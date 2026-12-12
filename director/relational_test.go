@@ -136,7 +136,7 @@ func TestEvalTermDistanceAndCustom(t *testing.T) {
 	plan := &RelationalPlan{
 		Terms:         make([]RelTerm, len(cases)),
 		CustomMetrics: []geometry.Metric{fixedMetric{val: 7}},
-		CustomEvals:   []PairEvaluator{coPlacedEval{}},
+		CustomEvals:   []rules.PairEvaluator{coPlacedEval{}},
 	}
 	for i, tc := range cases {
 		plan.Terms[i] = tc.term
@@ -148,7 +148,7 @@ func TestEvalTermDistanceAndCustom(t *testing.T) {
 	}
 }
 
-func setupRelational(t *testing.T, entities []*entity.Entity, rawRules []rules.Rule, terms []RelTerm, evals ...PairEvaluator) (*State, *ScoreDirector) {
+func setupRelational(t *testing.T, entities []*entity.Entity, rawRules []rules.Rule, terms []RelTerm, evals ...rules.PairEvaluator) (*State, *ScoreDirector) {
 	t.Helper()
 	g, err := grid.NewGrid[*entity.Entity](3, -1000, -1000, -1000, 1000, 1000, 1000, 100)
 	if err != nil {

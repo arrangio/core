@@ -39,3 +39,13 @@ func (s *Selector) Matches(e *entity.Entity) bool {
 func (s *Selector) MatchesZone(z *zones.Zone) bool {
 	return s.matches(z.ID, z.Tags)
 }
+
+// `ByID` builds a `Selector` matching a single entity ID
+func ByID(id uint64) Selector {
+	return Selector{TargetID: id}
+}
+
+// `IsDirectID` reports whether `s` selects only one entity by `TargetID`
+func (s Selector) IsDirectID() bool {
+	return !s.MatchAny && s.TargetID != 0 && !s.Mask.HasTags()
+}

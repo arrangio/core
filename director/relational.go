@@ -5,6 +5,7 @@ import (
 
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
+	"github.com/arrangio/core/rules"
 )
 
 const (
@@ -24,11 +25,6 @@ const (
 
 // `RelFlagEvalUnplaced` allows a term to be evaluated even when an endpoint has `!Placed`
 const RelFlagEvalUnplaced uint8 = 1 << 0
-
-// `PairEvaluator` computes a non-negative violation for an ordered entity pair `(a, b)`
-type PairEvaluator interface {
-	EvaluatePair(a, b *entity.Entity) float64
-}
 
 // `RelTerm` stores one compiled pairwise constraint in 40 pointer-free bytes
 type RelTerm struct {
@@ -61,7 +57,7 @@ type RelationalPlan struct {
 	Terms         []RelTerm
 	CSR           CSR
 	CustomMetrics []geometry.Metric
-	CustomEvals   []PairEvaluator
+	CustomEvals   []rules.PairEvaluator
 	MaxTermBufCap int
 }
 
