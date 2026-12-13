@@ -10,7 +10,7 @@ import (
 	"github.com/arrangio/core/zones"
 )
 
-func attachBenchRelational(b *testing.B, state *director.State, gridSide int) *director.ScoreDirector {
+func attachBenchRelational(b *testing.B, state *director.State, gridSide int, overrideMetric geometry.Metric) *director.ScoreDirector {
 	b.Helper()
 	var distRules []rules.DistanceRule
 	var pairRules []rules.PairRule
@@ -20,32 +20,42 @@ func attachBenchRelational(b *testing.B, state *director.State, gridSide int) *d
 		for c := 0; c < gridSide; c++ {
 			id := idAt(r, c)
 			if c+1 < gridSide {
+				m := overrideMetric
+				if m == nil {
+					m = geometry.L2Metric{}
+				}
 				distRules = append(distRules, rules.DistanceRule{
 					From:   rules.ByID(id),
 					To:     rules.ByID(idAt(r, c+1)),
 					Bounds: rules.MaxBounds(15),
-					Metric: geometry.L2Metric{},
+					Metric: m,
 					Weight: 1,
 				})
 			}
 			if r+1 < gridSide {
+				m := overrideMetric
+				if m == nil {
+					m = geometry.L1Metric{}
+				}
 				distRules = append(distRules, rules.DistanceRule{
 					From:   rules.ByID(id),
 					To:     rules.ByID(idAt(r+1, c)),
 					Bounds: rules.MaxBounds(15),
-					Metric: geometry.L1Metric{},
+					Metric: m,
 					Weight: 1,
 				})
 			}
 		}
 	}
-	pairRules = append(pairRules, rules.PairRule{
-		From:    rules.ByID(1),
-		To:      rules.ByID(2),
-		Eval:    zeroAllocPairEval{},
-		Ordered: true,
-		Weight:  1,
-	})
+	if overrideMetric == nil {
+		pairRules = append(pairRules, rules.PairRule{
+			From:    rules.ByID(1),
+			To:      rules.ByID(2),
+			Eval:    zeroAllocPairEval{},
+			Ordered: true,
+			Weight:  1,
+		})
+	}
 
 	plan, err := director.CompileRelational(state, director.RelationalSpecs{
 		DistanceRules: distRules,
@@ -111,16 +121,34 @@ func BenchmarkApplyMove(b *testing.B) {
 	runMoveBench(b, "SwapOp", rigLocal.Director, swapLocal)
 
 	rigCSR := NewTestRig(b, DirectorTestCase{Entities: entities})
-	sdCSR := attachBenchRelational(b, rigCSR.State, gridSide)
+	sdCSR := attachBenchRelational(b, rigCSR.State, gridSide, nil)
 	shiftCSR := director.ShiftOp(0, rigCSR.State.Entities[0], 1, 1, 0)
 	swapCSR := director.SwapOp(0, rigCSR.State.Entities[0], 1, rigCSR.State.Entities[1])
 	runMoveBench(b, "SingleShift_CSROnly", sdCSR, shiftCSR)
 	runMoveBench(b, "Swap_CSROnly", sdCSR, swapCSR)
 
 	rigBoth := NewTestRig(b, DirectorTestCase{Entities: entities, Zones: zoneCfgs, Rules: localRules})
-	sdBoth := attachBenchRelational(b, rigBoth.State, gridSide)
+	sdBoth := attachBenchRelational(b, rigBoth.State, gridSide, nil)
 	shiftBoth := director.ShiftOp(0, rigBoth.State.Entities[0], 1, 1, 0)
 	swapBoth := director.SwapOp(0, rigBoth.State.Entities[0], 1, rigBoth.State.Entities[1])
 	runMoveBench(b, "SingleShift_LocalAndCSR", sdBoth, shiftBoth)
 	runMoveBench(b, "Swap_LocalAndCSR", sdBoth, swapBoth)
+
+	nav, err := geometry.NewNavGridMetric(geometry.NavGridConfig{
+		WorldMin: geometry.Point64{X: 0, Y: 0, Z: 0},
+		WorldMax: geometry.Point64{X: 100, Y: 100, Z: 0},
+		Step:     10,
+		Force2D:  true,
+	}, []geometry.Bounds64{
+		{Min: geometry.Point64{X: 30, Y: 0, Z: 0}, Max: geometry.Point64{X: 40, Y: 80, Z: 0}},
+	})
+	if err != nil {
+		b.Fatalf("NewNavGridMetric failed: %v", err)
+	}
+	rigNav := NewTestRig(b, DirectorTestCase{Entities: entities})
+	sdNav := attachBenchRelational(b, rigNav.State, gridSide, nav)
+	shiftNav := director.ShiftOp(0, rigNav.State.Entities[0], 1, 1, 0)
+	swapNav := director.SwapOp(0, rigNav.State.Entities[0], 1, rigNav.State.Entities[1])
+	runMoveBench(b, "SingleShift_NavGrid", sdNav, shiftNav)
+	runMoveBench(b, "Swap_NavGrid", sdNav, swapNav)
 }

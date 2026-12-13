@@ -336,3 +336,73 @@ func TestScoreDirectorZeroAllocs(t *testing.T) {
 		},
 	})
 }
+
+func TestScoreDirectorNavGridMetric(t *testing.T) {
+	RunDirectorTest(t, DirectorTestCase{
+		Name: "NavGridDetourAndZeroAllocs",
+		Entities: []entity.TestEntity{
+			{ID: 1, Anchor: geometry.Point64{X: 12, Y: 2, Z: 0}, W: 4, H: 4, D: 4},
+			{ID: 2, Anchor: geometry.Point64{X: 32, Y: 2, Z: 0}, W: 4, H: 4, D: 4},
+			{ID: 100, IsStatic: true, Anchor: geometry.Point64{X: 20, Y: 0, Z: 0}, W: 10, H: 30, D: 10},
+		},
+		Run: func(t *testing.T, rig *TestRig) {
+			wallMin, wallMax := rig.Entities[2].WorldBounds()
+			nav, err := geometry.NewNavGridMetric(geometry.NavGridConfig{
+				WorldMin: geometry.Point64{X: 0, Y: 0, Z: 0},
+				WorldMax: geometry.Point64{X: 50, Y: 40, Z: 10},
+				Step:     10,
+				Force2D:  true,
+			}, []geometry.Bounds64{{Min: wallMin, Max: wallMax}})
+			if err != nil {
+				t.Fatalf("NewNavGridMetric failed: %v", err)
+			}
+
+			plan, err := director.CompileRelational(rig.State, director.RelationalSpecs{
+				DistanceRules: []rules.DistanceRule{
+					{From: rules.ByID(1), To: rules.ByID(2), Bounds: rules.AttractBounds(), Metric: nav, Weight: 1},
+				},
+			})
+			if err != nil {
+				t.Fatalf("CompileRelational failed: %v", err)
+			}
+			if err := rig.State.SetRelational(plan); err != nil {
+				t.Fatalf("SetRelational failed: %v", err)
+			}
+			sd := director.NewScoreDirector(rig.State)
+
+			startScore := sd.CalculateTotalScore()
+			if startScore.Soft != 80*director.ScoreScale {
+				t.Fatalf("start Soft = %d, want %d", startScore.Soft, 80*director.ScoreScale)
+			}
+
+			shiftUp := director.ShiftOp(0, rig.State.Entities[0], 0, 10, 0)
+			delta := sd.ApplyMove(shiftUp)
+			afterShift := sd.CalculateTotalScore()
+			if delta != afterShift.Sub(startScore) {
+				t.Errorf("shift delta = %+v, want %+v", delta, afterShift.Sub(startScore))
+			}
+			if afterShift.Soft >= startScore.Soft {
+				t.Errorf("moving toward doorway should improve Soft score: before=%d, after=%d", startScore.Soft, afterShift.Soft)
+			}
+
+			sd.RevertMove(shiftUp)
+			if reverted := sd.CalculateTotalScore(); reverted != startScore {
+				t.Errorf("reverted score = %+v, want %+v", reverted, startScore)
+			}
+
+			swap := director.SwapOp(0, rig.State.Entities[0], 1, rig.State.Entities[1])
+			swapDelta := sd.ApplyMove(swap)
+			afterSwap := sd.CalculateTotalScore()
+			if swapDelta != afterSwap.Sub(startScore) {
+				t.Errorf("swap delta = %+v, want %+v", swapDelta, afterSwap.Sub(startScore))
+			}
+			sd.RevertMove(swap)
+			if reverted := sd.CalculateTotalScore(); reverted != startScore {
+				t.Errorf("reverted swap score = %+v, want %+v", reverted, startScore)
+			}
+
+			shiftSmall := director.ShiftOp(0, rig.State.Entities[0], 1, 1, 0)
+			assertZeroAllocsShiftAndSwap(t, sd, shiftSmall, swap)
+		},
+	})
+}
