@@ -20,6 +20,8 @@ type State struct {
 	UnaryRules        []BoundRule        // rules depending only on the subject entity and static zones
 	LocalSpatialRules []BoundRule        // rules depending on nearby entities in `EntityGrid`
 	Relational        *RelationalPlan    // compiled static-graph pairwise constraints
+	Zones             []*zones.Zone      // static zones registered on the scene
+	Aggregates        []StatefulIndex    // incremental aggregate indexes evaluated in O(1)
 	RuleCtx           *rules.RuleContext // reusable query buffers passed into `Rule.Evaluate`
 	MaxRadius         int64              // largest `MaxInfluenceRadius` among `LocalSpatialRules`
 	Domains           []PlacementDomain  // optional per-entity placement domain
@@ -141,6 +143,32 @@ func (s *State) SetRelational(plan *RelationalPlan) error {
 	}
 	s.Relational = plan
 	return nil
+}
+
+// `SetZones` stores the static zones associated with `s`
+func (s *State) SetZones(z []*zones.Zone) {
+	s.Zones = z
+}
+
+// `SetAggregates` filters nil entries, resets each index on `State.Entities`, and attaches them to `s`
+func (s *State) SetAggregates(indexes ...StatefulIndex) {
+	if len(indexes) == 0 {
+		s.Aggregates = nil
+		return
+	}
+	active := make([]StatefulIndex, 0, len(indexes))
+	for _, idx := range indexes {
+		if idx == nil {
+			continue
+		}
+		idx.Reset(s.Entities)
+		active = append(active, idx)
+	}
+	if len(active) == 0 {
+		s.Aggregates = nil
+		return
+	}
+	s.Aggregates = active
 }
 
 // `IsPlaced` reports whether `State.Entities[entityIdx]` is currently placed on the scene

@@ -53,6 +53,8 @@ func (sd *ScoreDirector) CalculateTotalScore() Score {
 		}
 	}
 
+	total = total.Add(sd.evalAggregates())
+
 	return total
 }
 
@@ -61,11 +63,19 @@ func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 	edits := m.Edits[:m.Count]
 	hasLocal := len(sd.State.LocalSpatialRules) > 0
 	hasRel := sd.State.Relational != nil && len(sd.State.Relational.Terms) > 0
+	hasAgg := len(sd.State.Aggregates) > 0
 
 	if !hasLocal && !hasRel {
 		oldScore := sd.evalUnary(edits)
+		if hasAgg {
+			oldScore = oldScore.Add(sd.evalAggregates())
+		}
 		sd.applyEdits(edits, false)
-		return sd.evalUnary(edits).Sub(oldScore)
+		newScore := sd.evalUnary(edits)
+		if hasAgg {
+			newScore = newScore.Add(sd.evalAggregates())
+		}
+		return newScore.Sub(oldScore)
 	}
 
 	var touchedTerms []uint32
@@ -102,6 +112,9 @@ func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 	if hasRel {
 		oldScore = oldScore.Add(sd.evalRelational(touchedTerms))
 	}
+	if hasAgg {
+		oldScore = oldScore.Add(sd.evalAggregates())
+	}
 
 	sd.applyEdits(edits, false)
 
@@ -111,6 +124,9 @@ func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 	}
 	if hasRel {
 		newScore = newScore.Add(sd.evalRelational(touchedTerms))
+	}
+	if hasAgg {
+		newScore = newScore.Add(sd.evalAggregates())
 	}
 
 	return newScore.Sub(oldScore)
@@ -136,6 +152,19 @@ func (sd *ScoreDirector) applyEdits(edits []Edit, reverse bool) {
 		}
 	}
 
+	if len(sd.State.Aggregates) > 0 {
+		for _, ed := range edits {
+			oldPose := ed.Before
+			if reverse {
+				oldPose = ed.After
+			}
+			e := sd.State.Entities[ed.Entity]
+			for _, idx := range sd.State.Aggregates {
+				idx.BeforeEdit(ed.Entity, e, oldPose)
+			}
+		}
+	}
+
 	if reverse {
 		for i := len(edits) - 1; i >= 0; i-- {
 			ed := edits[i]
@@ -146,6 +175,19 @@ func (sd *ScoreDirector) applyEdits(edits []Edit, reverse bool) {
 		for _, ed := range edits {
 			applyPose(sd.State.Entities[ed.Entity], sd.State.EntityGrid, ed.Before, ed.After)
 			sd.setEntitySlot(ed.Entity, ed.After.Slot)
+		}
+	}
+
+	if len(sd.State.Aggregates) > 0 {
+		for _, ed := range edits {
+			newPose := ed.After
+			if reverse {
+				newPose = ed.Before
+			}
+			e := sd.State.Entities[ed.Entity]
+			for _, idx := range sd.State.Aggregates {
+				idx.AfterEdit(ed.Entity, e, newPose)
+			}
 		}
 	}
 
@@ -258,6 +300,15 @@ func (sd *ScoreDirector) evalRelational(termIDs []uint32) Score {
 	var total Score
 	for _, tid := range termIDs {
 		total = total.Add(plan.evalTerm(tid, sd.State.AllEntities))
+	}
+	return total
+}
+
+// `evalAggregates` sums scores across all attached `StatefulIndex` instances
+func (sd *ScoreDirector) evalAggregates() Score {
+	var total Score
+	for _, idx := range sd.State.Aggregates {
+		total = total.Add(idx.EvaluateScore())
 	}
 	return total
 }

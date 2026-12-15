@@ -71,10 +71,20 @@ func freshGridScore(t *testing.T, state *director.State) director.Score {
 	}
 
 	freshState := director.NewState(freshGrid, state.ZoneGrid, state.AllEntities, state.BoundRules)
+	if len(state.Zones) > 0 {
+		freshState.SetZones(state.Zones)
+	}
 	if state.Relational != nil {
 		if err := freshState.SetRelational(state.Relational); err != nil {
 			t.Fatalf("freshState.SetRelational failed: %v", err)
 		}
+	}
+	if len(state.Aggregates) > 0 {
+		clones := make([]director.StatefulIndex, len(state.Aggregates))
+		for i, idx := range state.Aggregates {
+			clones[i] = idx.Clone()
+		}
+		freshState.SetAggregates(clones...)
 	}
 	return director.NewScoreDirector(freshState).CalculateTotalScore()
 }
