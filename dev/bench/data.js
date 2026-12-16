@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797154291235,
+  "lastUpdate": 1797443944716,
   "repoUrl": "https://github.com/arrangio/core",
   "entries": {
     "Benchmark": [
@@ -9012,6 +9012,546 @@ window.BENCHMARK_DATA = {
             "value": 0,
             "unit": "allocs/op",
             "extra": "59204 times\n4 procs"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "d@dvprokofiev.ru",
+            "name": "dvprokofiev",
+            "username": "dvprokofiev"
+          },
+          "committer": {
+            "email": "d@dvprokofiev.ru",
+            "name": "dvprokofiev",
+            "username": "dvprokofiev"
+          },
+          "distinct": true,
+          "id": "c643e7ad81083fb4e2e6b5ef7eff27225f9eb44b",
+          "message": "test(director): add aggregate unit, zero-alloc and 100k fuzz tests",
+          "timestamp": "2026-12-16T20:53:51+03:00",
+          "tree_id": "ee84fd51bbcd6dd0b49f7627078669b3c74af78e",
+          "url": "https://github.com/arrangio/core/commit/c643e7ad81083fb4e2e6b5ef7eff27225f9eb44b"
+        },
+        "date": 1797443944005,
+        "tool": "go",
+        "benches": [
+          {
+            "name": "BenchmarkApplyMove/SingleShift (github.com/arrangio/core/director)",
+            "value": 1646,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "726984 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift (github.com/arrangio/core/director) - ns/op",
+            "value": 1646,
+            "unit": "ns/op",
+            "extra": "726984 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift (github.com/arrangio/core/director) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "726984 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift (github.com/arrangio/core/director) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "726984 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SwapOp (github.com/arrangio/core/director)",
+            "value": 1313,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "914227 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SwapOp (github.com/arrangio/core/director) - ns/op",
+            "value": 1313,
+            "unit": "ns/op",
+            "extra": "914227 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SwapOp (github.com/arrangio/core/director) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "914227 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SwapOp (github.com/arrangio/core/director) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "914227 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_CSROnly (github.com/arrangio/core/director)",
+            "value": 241.6,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "4948341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_CSROnly (github.com/arrangio/core/director) - ns/op",
+            "value": 241.6,
+            "unit": "ns/op",
+            "extra": "4948341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_CSROnly (github.com/arrangio/core/director) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "4948341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_CSROnly (github.com/arrangio/core/director) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "4948341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_CSROnly (github.com/arrangio/core/director)",
+            "value": 516.2,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2332606 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_CSROnly (github.com/arrangio/core/director) - ns/op",
+            "value": 516.2,
+            "unit": "ns/op",
+            "extra": "2332606 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_CSROnly (github.com/arrangio/core/director) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2332606 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_CSROnly (github.com/arrangio/core/director) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2332606 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_LocalAndCSR (github.com/arrangio/core/director)",
+            "value": 1830,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "591937 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_LocalAndCSR (github.com/arrangio/core/director) - ns/op",
+            "value": 1830,
+            "unit": "ns/op",
+            "extra": "591937 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_LocalAndCSR (github.com/arrangio/core/director) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "591937 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_LocalAndCSR (github.com/arrangio/core/director) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "591937 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_LocalAndCSR (github.com/arrangio/core/director)",
+            "value": 1590,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "753489 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_LocalAndCSR (github.com/arrangio/core/director) - ns/op",
+            "value": 1590,
+            "unit": "ns/op",
+            "extra": "753489 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_LocalAndCSR (github.com/arrangio/core/director) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "753489 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_LocalAndCSR (github.com/arrangio/core/director) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "753489 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_NavGrid (github.com/arrangio/core/director)",
+            "value": 267.6,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "4458429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_NavGrid (github.com/arrangio/core/director) - ns/op",
+            "value": 267.6,
+            "unit": "ns/op",
+            "extra": "4458429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_NavGrid (github.com/arrangio/core/director) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "4458429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/SingleShift_NavGrid (github.com/arrangio/core/director) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "4458429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_NavGrid (github.com/arrangio/core/director)",
+            "value": 591.9,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "2010165 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_NavGrid (github.com/arrangio/core/director) - ns/op",
+            "value": 591.9,
+            "unit": "ns/op",
+            "extra": "2010165 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_NavGrid (github.com/arrangio/core/director) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2010165 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkApplyMove/Swap_NavGrid (github.com/arrangio/core/director) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2010165 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridInsert (github.com/arrangio/core/grid)",
+            "value": 37.24,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "32251724 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridInsert (github.com/arrangio/core/grid) - ns/op",
+            "value": 37.24,
+            "unit": "ns/op",
+            "extra": "32251724 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridInsert (github.com/arrangio/core/grid) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "32251724 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridInsert (github.com/arrangio/core/grid) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "32251724 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQuery (github.com/arrangio/core/grid)",
+            "value": 2820,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "423974 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQuery (github.com/arrangio/core/grid) - ns/op",
+            "value": 2820,
+            "unit": "ns/op",
+            "extra": "423974 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQuery (github.com/arrangio/core/grid) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "423974 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQuery (github.com/arrangio/core/grid) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "423974 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridInsert_Giant (github.com/arrangio/core/grid)",
+            "value": 364.6,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "3296878 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridInsert_Giant (github.com/arrangio/core/grid) - ns/op",
+            "value": 364.6,
+            "unit": "ns/op",
+            "extra": "3296878 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridInsert_Giant (github.com/arrangio/core/grid) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "3296878 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridInsert_Giant (github.com/arrangio/core/grid) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "3296878 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQuery_Dense (github.com/arrangio/core/grid)",
+            "value": 1590,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "751960 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQuery_Dense (github.com/arrangio/core/grid) - ns/op",
+            "value": 1590,
+            "unit": "ns/op",
+            "extra": "751960 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQuery_Dense (github.com/arrangio/core/grid) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "751960 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQuery_Dense (github.com/arrangio/core/grid) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "751960 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQueryWithContext_Dense (github.com/arrangio/core/grid)",
+            "value": 1613,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "743317 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQueryWithContext_Dense (github.com/arrangio/core/grid) - ns/op",
+            "value": 1613,
+            "unit": "ns/op",
+            "extra": "743317 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQueryWithContext_Dense (github.com/arrangio/core/grid) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "743317 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridQueryWithContext_Dense (github.com/arrangio/core/grid) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "743317 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridMove (github.com/arrangio/core/grid)",
+            "value": 31.8,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "37152189 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridMove (github.com/arrangio/core/grid) - ns/op",
+            "value": 31.8,
+            "unit": "ns/op",
+            "extra": "37152189 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridMove (github.com/arrangio/core/grid) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "37152189 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGridMove (github.com/arrangio/core/grid) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "37152189 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_1K (github.com/arrangio/core/solver)",
+            "value": 147438444,
+            "unit": "ns/op\t        66.00 iters/op\t     24776 stress\t      28 B/op\t       0 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_1K (github.com/arrangio/core/solver) - ns/op",
+            "value": 147438444,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_1K (github.com/arrangio/core/solver) - iters/op",
+            "value": 66,
+            "unit": "iters/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_1K (github.com/arrangio/core/solver) - stress",
+            "value": 24776,
+            "unit": "stress",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_1K (github.com/arrangio/core/solver) - B/op",
+            "value": 28,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_1K (github.com/arrangio/core/solver) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_10K (github.com/arrangio/core/solver)",
+            "value": 1871932872,
+            "unit": "ns/op\t        79.00 iters/op\t    226296 stress\t     112 B/op\t       1 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_10K (github.com/arrangio/core/solver) - ns/op",
+            "value": 1871932872,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_10K (github.com/arrangio/core/solver) - iters/op",
+            "value": 79,
+            "unit": "iters/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_10K (github.com/arrangio/core/solver) - stress",
+            "value": 226296,
+            "unit": "stress",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_10K (github.com/arrangio/core/solver) - B/op",
+            "value": 112,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_10K (github.com/arrangio/core/solver) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_100K (github.com/arrangio/core/solver)",
+            "value": 20620542538,
+            "unit": "ns/op\t        84.00 iters/op\t   2343277 stress\t     784 B/op\t       7 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_100K (github.com/arrangio/core/solver) - ns/op",
+            "value": 20620542538,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_100K (github.com/arrangio/core/solver) - iters/op",
+            "value": 84,
+            "unit": "iters/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_100K (github.com/arrangio/core/solver) - stress",
+            "value": 2343277,
+            "unit": "stress",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_100K (github.com/arrangio/core/solver) - B/op",
+            "value": 784,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_100K (github.com/arrangio/core/solver) - allocs/op",
+            "value": 7,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_Step_10K (github.com/arrangio/core/solver)",
+            "value": 26091265,
+            "unit": "ns/op\t      12 B/op\t       0 allocs/op",
+            "extra": "46 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_Step_10K (github.com/arrangio/core/solver) - ns/op",
+            "value": 26091265,
+            "unit": "ns/op",
+            "extra": "46 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_Step_10K (github.com/arrangio/core/solver) - B/op",
+            "value": 12,
+            "unit": "B/op",
+            "extra": "46 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_Step_10K (github.com/arrangio/core/solver) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "46 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_Step_1M (github.com/arrangio/core/solver)",
+            "value": 3037309379,
+            "unit": "ns/op\t    1008 B/op\t       9 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_Step_1M (github.com/arrangio/core/solver) - ns/op",
+            "value": 3037309379,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_Step_1M (github.com/arrangio/core/solver) - B/op",
+            "value": 1008,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_Step_1M (github.com/arrangio/core/solver) - allocs/op",
+            "value": 9,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_ZeroAllocs (github.com/arrangio/core/solver)",
+            "value": 21978,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "54474 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_ZeroAllocs (github.com/arrangio/core/solver) - ns/op",
+            "value": 21978,
+            "unit": "ns/op",
+            "extra": "54474 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_ZeroAllocs (github.com/arrangio/core/solver) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "54474 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkForceSolver_ZeroAllocs (github.com/arrangio/core/solver) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "54474 times\n4 procs"
           }
         ]
       }
