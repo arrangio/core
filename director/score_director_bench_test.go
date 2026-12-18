@@ -152,3 +152,72 @@ func BenchmarkApplyMove(b *testing.B) {
 	runMoveBench(b, "SingleShift_NavGrid", sdNav, shiftNav)
 	runMoveBench(b, "Swap_NavGrid", sdNav, swapNav)
 }
+
+func BenchmarkApplyMoveAllPlans(b *testing.B) {
+	const (
+		gridSide = 8
+		spacing  = 10
+		boxSize  = 4
+	)
+
+	allBuilder := director.NewBuilder(
+		geometry.Point64{X: -100, Y: -100, Z: -100},
+		geometry.Point64{X: 250, Y: 250, Z: 250},
+		8,
+	)
+	var nextID uint64 = 1
+	for row := 0; row < gridSide; row++ {
+		for col := 0; col < gridSide; col++ {
+			e := entity.BuildTestEntity(entity.TestEntity{
+				ID:     nextID,
+				Anchor: geometry.Point64{X: int64(col * spacing), Y: int64(row * spacing), Z: 0},
+				W:      boxSize, H: boxSize, D: boxSize,
+			})
+			e.Def.Props = []float64{1.0}
+			allBuilder.AddEntities(e)
+			nextID++
+		}
+	}
+
+	allBuilder.AddZones(zones.BuildTestZone(zones.TestZone{
+		ID: 1, Name: "no-go", Anchor: geometry.Point64{X: -10, Y: -10, Z: 0}, W: 8, H: 8, D: 8,
+	}))
+	allBuilder.
+		AddHardRule(&rules.ContainmentRule{Target: rules.Selector{MatchAny: true}, Min: geometry.Point64{X: -50, Y: -50, Z: -50}, Max: geometry.Point64{X: 200, Y: 200, Z: 200}}).
+		AddHardRule(&rules.ZoneExclusionRule{Target: rules.Selector{MatchAny: true}, Zone: rules.Selector{MatchAny: true}}).
+		AddHardRule(&rules.NoCollisionRule{Target: rules.Selector{MatchAny: true}, Obstacle: rules.Selector{MatchAny: true}}).
+		AddHardRule(&rules.SeparationRule{Target: rules.Selector{MatchAny: true}, Obstacle: rules.Selector{MatchAny: true}, MinDistance: 5})
+
+	for r := 0; r < gridSide; r++ {
+		for c := 0; c < gridSide; c++ {
+			id := uint64(r*gridSide + c + 1)
+			if c+1 < gridSide {
+				allBuilder.AddSoftRule(&rules.DistanceRule{
+					From: rules.ByID(id), To: rules.ByID(id + 1), Bounds: rules.MaxBounds(15), Metric: geometry.L2Metric{},
+				}, 1.0)
+			}
+			if r+1 < gridSide {
+				allBuilder.AddSoftRule(&rules.DistanceRule{
+					From: rules.ByID(id), To: rules.ByID(id + uint64(gridSide)), Bounds: rules.MaxBounds(15), Metric: geometry.L1Metric{},
+				}, 1.0)
+			}
+		}
+	}
+	allBuilder.
+		AddHardRule(&rules.UnplacedPenaltyRule{Target: rules.Selector{MatchAny: true}, Penalty: 5}).
+		AddHardRule(&rules.ZoneLoadRule{
+			Target: rules.Selector{MatchAny: true}, ZoneSelector: rules.Selector{MatchAny: true},
+			PropIndex: 0, HasMaxCount: true, MaxCount: 4, ActiveZonePenalty: 10,
+		}).
+		AddSoftRule(&rules.BoundingBoxRule{Target: rules.Selector{MatchAny: true}, Mode: rules.BBoxSumSpans}, 1.0)
+
+	allState, err := allBuilder.Build()
+	if err != nil {
+		b.Fatalf("allBuilder.Build failed: %v", err)
+	}
+	sdAll := director.NewScoreDirector(allState)
+	shiftAll := director.ShiftOp(0, allState.Entities[0], 1, 1, 0)
+	swapAll := director.SwapOp(0, allState.Entities[0], 1, allState.Entities[1])
+	runMoveBench(b, "SingleShift", sdAll, shiftAll)
+	runMoveBench(b, "SwapOp", sdAll, swapAll)
+}
