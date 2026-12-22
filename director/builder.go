@@ -179,7 +179,7 @@ func (b *Builder) addRule(rule any, isHard bool, weight float64) *Builder {
 
 func isTypedNil(v any) bool {
 	rv := reflect.ValueOf(v)
-	return rv.Kind() == reflect.Ptr && rv.IsNil()
+	return rv.Kind() == reflect.Pointer && rv.IsNil()
 }
 
 // `Build` validates all inputs, builds spatial grids, compiles plans, and returns the ready `State`

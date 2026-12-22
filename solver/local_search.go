@@ -364,10 +364,7 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 	effectiveLNSStag := baseLNSStag
 	searchStart := time.Now()
 
-	for {
-		if ls.cfg.MaxIterations > 0 && iters >= ls.cfg.MaxIterations {
-			break
-		}
+	for ls.cfg.MaxIterations <= 0 || iters < ls.cfg.MaxIterations {
 		if ls.cfg.TimeBudget > 0 && (iters&1023) == 0 {
 			elapsed = time.Since(searchStart)
 			if elapsed >= ls.cfg.TimeBudget {
