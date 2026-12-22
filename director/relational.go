@@ -163,3 +163,15 @@ func (p *RelationalPlan) evalTerm(tid uint32, allEntities []*entity.Entity) Scor
 
 	return scoreViolation(violation, t.IsHard, t.Weight)
 }
+
+// `EvalEntity` sums scores for all relational terms incident to movable entity `entityIdx`
+func (p *RelationalPlan) EvalEntity(entityIdx int, allEntities []*entity.Entity) Score {
+	if p == nil || entityIdx < 0 || entityIdx >= len(p.CSR.Offsets)-1 {
+		return Score{}
+	}
+	var total Score
+	for _, tid := range p.CSR.TermsOf(entityIdx) {
+		total = total.Add(p.evalTerm(tid, allEntities))
+	}
+	return total
+}
