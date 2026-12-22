@@ -1,6 +1,7 @@
 package solver
 
 import (
+	"math/bits"
 	"math/rand"
 	"time"
 
@@ -16,6 +17,7 @@ type MoveWeights struct {
 	TeleportWeight int
 	RotateWeight   int
 	SwapWeight     int
+	UnplaceWeight  int
 }
 
 // `DefaultMoveWeights` provides sensible defaults
@@ -27,6 +29,8 @@ var DefaultMoveWeights = MoveWeights{
 }
 
 type MoveGenerator struct {
+	MultiScaleShift bool
+
 	rnd         *rand.Rand
 	weights     MoveWeights
 	totalWeight int
@@ -43,7 +47,7 @@ func NewMoveGenerator(seed int64, min, max geometry.Point64, weights MoveWeights
 	return &MoveGenerator{
 		rnd:         rand.New(rand.NewSource(seed)), // #nosec G404 -- here faster is better, no need for crypto rand
 		weights:     weights,
-		totalWeight: weights.ShiftWeight + weights.TeleportWeight + weights.RotateWeight + weights.SwapWeight,
+		totalWeight: weights.ShiftWeight + weights.TeleportWeight + weights.RotateWeight + weights.SwapWeight + weights.UnplaceWeight,
 		minX:        min.X, maxX: max.X,
 		minY: min.Y, maxY: max.Y,
 		minZ: min.Z, maxZ: max.Z,
@@ -71,8 +75,15 @@ func (g *MoveGenerator) NextRandom(state *director.State) (director.MoveOp, bool
 	if n == 0 || g.totalWeight <= 0 {
 		return director.MoveOp{}, false
 	}
+	return g.NextForEntity(state, g.rnd.Intn(n))
+}
 
-	idxA := g.rnd.Intn(n)
+// `NextForEntity` generates a move targeting entity `idxA`
+func (g *MoveGenerator) NextForEntity(state *director.State, idxA int) (director.MoveOp, bool) {
+	n := len(state.Entities)
+	if idxA < 0 || idxA >= n || g.totalWeight <= 0 {
+		return director.MoveOp{}, false
+	}
 	target := state.Entities[idxA]
 	if idxA < len(state.Domains) && state.Domains[idxA].Kind == director.DomainSlots {
 		return g.nextSlotMove(state, idxA)
@@ -93,13 +104,24 @@ func (g *MoveGenerator) nextBoxMove(state *director.State, idxA int, target *ent
 	}
 
 	if !state.IsPlaced(idxA) {
+		rot := target.GetRotation()
+		if target.Def != nil && target.Def.RotationMask.CanRotate() {
+			if cnt := target.Def.RotationMask.Count(); cnt > 0 {
+				rot, _ = target.Def.RotationMask.Nth(g.rnd.Intn(cnt))
+			}
+		}
 		pt := g.randomPoint(minPt, maxPt, step)
 		return director.PlaceOp(state, idxA, director.Pose{
-			X: pt.X, Y: pt.Y, Z: pt.Z, Slot: director.NoSlot, Rot: target.GetRotation(), Placed: true,
+			X: pt.X, Y: pt.Y, Z: pt.Z, Slot: director.NoSlot, Rot: rot, Placed: true,
 		}), true
 	}
 
 	val := g.rnd.Intn(g.totalWeight)
+	if val < g.weights.UnplaceWeight {
+		return director.UnplaceOp(state, idxA), true
+	}
+	val -= g.weights.UnplaceWeight
+
 	if val < g.weights.ShiftWeight {
 		return g.shiftedMove(idxA, target, minPt, maxPt, step, hasDomain), true
 	}
@@ -139,7 +161,7 @@ func (g *MoveGenerator) nextBoxMove(state *director.State, idxA int, target *ent
 			(bHasDomain && !fitsInDomain(target.State.Anchor, state.Domains[idxB])) {
 			continue
 		}
-		return g.GenerateSwap(idxA, target, idxB, other), true
+		return director.SwapInState(state, idxA, idxB), true
 	}
 	return g.shiftedMove(idxA, target, minPt, maxPt, step, hasDomain), true
 }
@@ -149,12 +171,30 @@ func (g *MoveGenerator) nextSlotMove(state *director.State, idxA int) (director.
 	dom := state.Domains[idxA]
 	sg := state.SlotGroups[dom.SlotGroup]
 
-	if sg.FreeCount() > 0 && (!state.IsPlaced(idxA) || g.rnd.Intn(g.totalWeight) >= g.weights.SwapWeight) {
+	if !state.IsPlaced(idxA) {
+		if sg.FreeCount() > 0 {
+			slotIdx := sg.FreeSlots[g.rnd.Intn(sg.FreeCount())]
+			return director.AssignOp(state, idxA, slotIdx), true
+		}
+		// when all slots are full, atomically replace a random occupant instead of stalling
+		if len(sg.Occupants) > 0 {
+			idxB := int(sg.Occupants[g.rnd.Intn(len(sg.Occupants))])
+			if idxB >= 0 && idxB != idxA {
+				return director.SwapInState(state, idxA, idxB), true
+			}
+		}
+		return director.MoveOp{}, false
+	}
+
+	val := g.rnd.Intn(g.totalWeight)
+	if val < g.weights.UnplaceWeight {
+		return director.UnplaceOp(state, idxA), true
+	}
+	val -= g.weights.UnplaceWeight
+
+	if sg.FreeCount() > 0 && val >= g.weights.SwapWeight {
 		slotIdx := sg.FreeSlots[g.rnd.Intn(sg.FreeCount())]
 		return director.AssignOp(state, idxA, slotIdx), true
-	}
-	if !state.IsPlaced(idxA) {
-		return director.MoveOp{}, false
 	}
 
 	for attempt := 0; attempt < 4 && len(state.Entities) >= 2; attempt++ {
@@ -173,17 +213,51 @@ func (g *MoveGenerator) nextSlotMove(state *director.State, idxA int) (director.
 	return director.MoveOp{}, false
 }
 
-// `shiftedMove` creates a 3D step move aligned and clamped to `DomainBox` when `clamp` is true
+// `shiftedMove` creates a 3D step move aligned and clamped to `DomainBox` when `clamp` is set or axis bounds are non-degenerate
 func (g *MoveGenerator) shiftedMove(idx int, target *entity.Entity, minPt, maxPt, step geometry.Point64, clamp bool) director.MoveOp {
 	dx, dy, dz := g.randomShiftDelta()
-	dx, dy, dz = dx*step.X, dy*step.Y, dz*step.Z
-	if clamp {
+	if g.MultiScaleShift && g.rnd.Intn(2) == 1 {
+		dx *= g.scaleMagnitude(minPt.X, maxPt.X, step.X)
+		dy *= g.scaleMagnitude(minPt.Y, maxPt.Y, step.Y)
+		dz *= g.scaleMagnitude(minPt.Z, maxPt.Z, step.Z)
+	} else {
+		dx, dy, dz = dx*step.X, dy*step.Y, dz*step.Z
+	}
+	if clamp || (g.MultiScaleShift && minPt != maxPt) {
 		cur := target.State.Anchor
-		dx = stepAxis(cur.X, dx, minPt.X, maxPt.X, step.X)
-		dy = stepAxis(cur.Y, dy, minPt.Y, maxPt.Y, step.Y)
-		dz = stepAxis(cur.Z, dz, minPt.Z, maxPt.Z, step.Z)
+		if clamp || minPt.X < maxPt.X {
+			dx = stepAxis(cur.X, dx, minPt.X, maxPt.X, step.X)
+		}
+		if clamp || minPt.Y < maxPt.Y {
+			dy = stepAxis(cur.Y, dy, minPt.Y, maxPt.Y, step.Y)
+		}
+		if clamp || minPt.Z < maxPt.Z {
+			dz = stepAxis(cur.Z, dz, minPt.Z, maxPt.Z, step.Z)
+		}
 	}
 	return g.GenerateShift(idx, target, dx, dy, dz)
+}
+
+func (g *MoveGenerator) scaleMagnitude(minV, maxV, step int64) int64 {
+	if step <= 0 {
+		step = 1
+	}
+	if minV >= maxV {
+		return step
+	}
+	limit := (maxV - minV) / 4
+	if limit <= step {
+		return step
+	}
+	maxMult := limit / step
+	if maxMult <= 1 {
+		return step
+	}
+	maxK := bits.Len64(uint64(maxMult)) - 1
+	if maxK <= 0 {
+		return step
+	}
+	return step << g.rnd.Intn(maxK+1)
 }
 
 func (g *MoveGenerator) randomShiftDelta() (dx, dy, dz int64) {
