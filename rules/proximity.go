@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/arrangio/core/entity"
@@ -15,6 +16,14 @@ type ProximityRule struct {
 	To             Selector
 	MaxDist        int64 // define rule's search scope and normalization factor
 	RequireClosest bool
+}
+
+// `Validate` checks that `MaxDist` is non-negative
+func (r *ProximityRule) Validate() error {
+	if r.MaxDist < 0 {
+		return fmt.Errorf("proximity MaxDist %d must be >= 0", r.MaxDist)
+	}
+	return nil
 }
 
 func (r *ProximityRule) MaxInfluenceRadius() int64 {

@@ -1,6 +1,8 @@
 package rules
 
 import (
+	"fmt"
+
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 )
@@ -11,6 +13,14 @@ type SeparationRule struct {
 	Target      Selector
 	Obstacle    Selector
 	MinDistance int64
+}
+
+// `Validate` checks that `MinDistance` is non-negative
+func (r *SeparationRule) Validate() error {
+	if r.MinDistance < 0 {
+		return fmt.Errorf("separation MinDistance %d must be >= 0", r.MinDistance)
+	}
+	return nil
 }
 
 func (r *SeparationRule) MaxInfluenceRadius() int64 {

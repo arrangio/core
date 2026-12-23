@@ -308,3 +308,33 @@ func ExampleNewBuilder() {
 	// Output:
 	// hard=4.0 soft=8.0
 }
+
+func TestBuilder_ValidatesRules(t *testing.T) {
+	wMin := geometry.Point64{X: -10, Y: -10, Z: -10}
+	wMax := geometry.Point64{X: 10, Y: 10, Z: 10}
+	badRules := []struct {
+		name string
+		rule any
+	}{
+		{"separation_negative", &rules.SeparationRule{MinDistance: -1}},
+		{"proximity_negative", &rules.ProximityRule{MaxDist: -1}},
+		{"clearance_negative", &rules.ClearanceRule{Padding: geometry.Point64{X: -1}}},
+		{"alignment_bad_axis", &rules.AlignmentRule{Axis: 99}},
+		{"alignment_negative_radius", &rules.AlignmentRule{Axis: rules.AxisX, Radius: -1}},
+		{"containment_inverted", &rules.ContainmentRule{Min: geometry.Point64{X: 5}, Max: geometry.Point64{X: 1}}},
+		{"axis_restriction_bad_axis", &rules.AxisRestrictionRule{Axis: 9}},
+		{"axis_restriction_bad_op", &rules.AxisRestrictionRule{Axis: rules.AxisX, Op: 99}},
+		{"orientation_empty_marker", &rules.OrientationRule{TargetVector: geometry.Point64{Y: 1}}},
+		{"orientation_zero_vector", &rules.OrientationRule{Marker: "front"}},
+		{"distance_negative_min", rules.DistanceRule{Bounds: rules.MinBounds(-1)}},
+		{"distance_inverted_bounds", rules.DistanceRule{Bounds: rules.BandBounds(10, 5)}},
+		{"pair_nil_eval", rules.PairRule{}},
+	}
+	for _, tc := range badRules {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := director.NewBuilder(wMin, wMax, 8).AddHardRule(tc.rule).Build(); err == nil {
+				t.Fatalf("expected Build error for %s, got nil", tc.name)
+			}
+		})
+	}
+}

@@ -54,6 +54,11 @@ type UnaryRule interface {
 	IsUnary() bool
 }
 
+// `Validatable` is an optional interface for rules that validate their configuration
+type Validatable interface {
+	Validate() error
+}
+
 // returns the length of intersection of two segments
 func CalculateAxisOverlap(aMin, aMax, bMin, bMax int64) int64 {
 	overlapMin := max(aMin, bMin)

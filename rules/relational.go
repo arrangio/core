@@ -1,6 +1,9 @@
 package rules
 
 import (
+	"fmt"
+	"math"
+
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 )
@@ -39,6 +42,25 @@ type DistanceRule struct {
 	Weight   float64
 }
 
+// `Validate` checks that `Bounds` and `Weight` are valid
+func (r DistanceRule) Validate() error {
+	if math.IsNaN(r.Bounds.MinDist) || math.IsInf(r.Bounds.MinDist, 0) || r.Bounds.MinDist < 0 {
+		return fmt.Errorf("distance MinDist %v must be finite and >= 0", r.Bounds.MinDist)
+	}
+	if r.Bounds.HasMax {
+		if math.IsNaN(r.Bounds.MaxDist) || math.IsInf(r.Bounds.MaxDist, 0) || r.Bounds.MaxDist < 0 {
+			return fmt.Errorf("distance MaxDist %v must be finite and >= 0", r.Bounds.MaxDist)
+		}
+		if r.Bounds.MinDist > r.Bounds.MaxDist {
+			return fmt.Errorf("distance MinDist %v exceeds MaxDist %v", r.Bounds.MinDist, r.Bounds.MaxDist)
+		}
+	}
+	if math.IsNaN(r.Weight) || math.IsInf(r.Weight, 0) || r.Weight < 0 {
+		return fmt.Errorf("distance Weight %v must be finite and >= 0", r.Weight)
+	}
+	return nil
+}
+
 // `PairRule` evaluates a custom `PairEvaluator` between entities matched by `From` and `To`
 type PairRule struct {
 	From, To     Selector
@@ -47,4 +69,15 @@ type PairRule struct {
 	EvalUnplaced bool
 	IsHard       bool
 	Weight       float64
+}
+
+// `Validate` checks that `Eval` is set and `Weight` is finite and non-negative
+func (r PairRule) Validate() error {
+	if r.Eval == nil {
+		return fmt.Errorf("pair rule Eval cannot be nil")
+	}
+	if math.IsNaN(r.Weight) || math.IsInf(r.Weight, 0) || r.Weight < 0 {
+		return fmt.Errorf("pair rule Weight %v must be finite and >= 0", r.Weight)
+	}
+	return nil
 }

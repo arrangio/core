@@ -1,6 +1,10 @@
 package rules
 
-import "github.com/arrangio/core/entity"
+import (
+	"fmt"
+
+	"github.com/arrangio/core/entity"
+)
 
 // define the type of comparison
 type Operator uint8
@@ -19,6 +23,17 @@ type AxisRestrictionRule struct {
 	Op     Operator // comparison operator
 	Ref    int64    // reference value to compare against
 	Target Selector
+}
+
+// `Validate` checks that `Axis` and `Op` are valid enum values
+func (r *AxisRestrictionRule) Validate() error {
+	if r.Axis > AxisZ {
+		return fmt.Errorf("axis restriction Axis %d is invalid", r.Axis)
+	}
+	if r.Op > OpGe {
+		return fmt.Errorf("axis restriction Op %d is invalid", r.Op)
+	}
+	return nil
 }
 
 func (r *AxisRestrictionRule) IsUnary() bool { return true }

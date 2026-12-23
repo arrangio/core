@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/arrangio/core/entity"
@@ -13,6 +14,17 @@ type AlignmentRule struct {
 	Target Selector
 	Axis   uint8
 	Radius int64 // define search radius for this rule
+}
+
+// `Validate` checks that `Axis` is valid and `Radius` is non-negative
+func (r *AlignmentRule) Validate() error {
+	if r.Axis > AxisZ {
+		return fmt.Errorf("alignment Axis %d is invalid", r.Axis)
+	}
+	if r.Radius < 0 {
+		return fmt.Errorf("alignment Radius %d must be >= 0", r.Radius)
+	}
+	return nil
 }
 
 func (r *AlignmentRule) MaxInfluenceRadius() int64 {

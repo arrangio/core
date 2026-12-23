@@ -118,6 +118,12 @@ func (b *Builder) addRule(rule any, isHard bool, weight float64) *Builder {
 		b.errs = append(b.errs, fmt.Errorf("rule cannot be nil"))
 		return b
 	}
+	if v, ok := rule.(rules.Validatable); ok {
+		if err := v.Validate(); err != nil {
+			b.errs = append(b.errs, err)
+			return b
+		}
+	}
 
 	switch r := rule.(type) {
 	case rules.Rule:

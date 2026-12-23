@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/arrangio/core/entity"
@@ -11,6 +12,17 @@ type OrientationRule struct {
 	Target       Selector
 	Marker       string
 	TargetVector geometry.Point64
+}
+
+// `Validate` checks that `Marker` is non-empty and `TargetVector` is non-zero
+func (r *OrientationRule) Validate() error {
+	if r.Marker == "" {
+		return fmt.Errorf("orientation Marker cannot be empty")
+	}
+	if r.TargetVector == (geometry.Point64{}) {
+		return fmt.Errorf("orientation TargetVector cannot be zero")
+	}
+	return nil
 }
 
 func (r *OrientationRule) IsUnary() bool { return true }

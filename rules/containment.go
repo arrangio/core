@@ -1,6 +1,8 @@
 package rules
 
 import (
+	"fmt"
+
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 )
@@ -10,6 +12,14 @@ type ContainmentRule struct {
 	Target Selector
 	Min    geometry.Point64
 	Max    geometry.Point64
+}
+
+// `Validate` checks that `Min` does not exceed `Max` on any axis
+func (r *ContainmentRule) Validate() error {
+	if r.Min.X > r.Max.X || r.Min.Y > r.Max.Y || r.Min.Z > r.Max.Z {
+		return fmt.Errorf("containment bounds [%v, %v] are invalid", r.Min, r.Max)
+	}
+	return nil
 }
 
 func (r *ContainmentRule) IsUnary() bool { return true }

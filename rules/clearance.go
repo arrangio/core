@@ -1,6 +1,8 @@
 package rules
 
 import (
+	"fmt"
+
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 )
@@ -10,6 +12,14 @@ type ClearanceRule struct {
 	Target   Selector
 	Obstacle Selector // distance from
 	Padding  geometry.Point64
+}
+
+// `Validate` checks that all `Padding` components are non-negative
+func (r *ClearanceRule) Validate() error {
+	if r.Padding.X < 0 || r.Padding.Y < 0 || r.Padding.Z < 0 {
+		return fmt.Errorf("clearance Padding %v must be >= [0, 0, 0]", r.Padding)
+	}
+	return nil
 }
 
 func (r *ClearanceRule) MaxInfluenceRadius() int64 {
