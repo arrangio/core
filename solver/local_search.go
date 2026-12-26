@@ -172,7 +172,7 @@ func (a *activeSet) add(idx int) {
 	if idx < 0 || idx >= len(a.pos) || a.pos[idx] >= 0 {
 		return
 	}
-	a.pos[idx] = int32(len(a.items))
+	a.pos[idx] = int32(len(a.items)) // #nosec G115 -- active entity count fits in int32
 	a.items = append(a.items, idx)
 }
 
