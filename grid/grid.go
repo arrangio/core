@@ -2,6 +2,7 @@ package grid
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/arrangio/core/geometry"
 )
@@ -109,17 +110,17 @@ func (g *Grid[T]) worldToCell(wx, wy, wz int64) (cx, cy, cz int64) {
 // maxBoundsToCell converts the upper bound of a half-open bounding box [minPt, maxPt)
 // to cell coordinates by evaluating the inclusive maximum point max(minPt, maxPt - 1).
 func (g *Grid[T]) maxBoundsToCell(minPt, maxPt geometry.Point64) (cx, cy, cz int64) {
-	mx := maxPt.X - 1
-	if mx < minPt.X {
-		mx = minPt.X
+	mx := minPt.X
+	if maxPt.X > minPt.X {
+		mx = maxPt.X - 1
 	}
-	my := maxPt.Y - 1
-	if my < minPt.Y {
-		my = minPt.Y
+	my := minPt.Y
+	if maxPt.Y > minPt.Y {
+		my = maxPt.Y - 1
 	}
-	mz := maxPt.Z - 1
-	if mz < minPt.Z {
-		mz = minPt.Z
+	mz := minPt.Z
+	if maxPt.Z > minPt.Z {
+		mz = maxPt.Z - 1
 	}
 	return g.worldToCell(mx, my, mz)
 }
@@ -299,43 +300,41 @@ func (g *Grid[T]) Move(item T, oldMin, oldMax, newMin, newMax geometry.Point64) 
 		return inBounds
 	}
 
-	// Calculate the union of the old and new cell ranges.
-	// This defines the bounding box of all cells that could possibly be affected.
-	uMinX := min(oldMinX, newMinX)
-	uMinY := min(oldMinY, newMinY)
-	uMinZ := min(oldMinZ, newMinZ)
-	uMaxX := max(oldMaxX, newMaxX)
-	uMaxY := max(oldMaxY, newMaxY)
-	uMaxZ := max(oldMaxZ, newMaxZ)
-
-	// Clamp the union boundaries to the grid dimensions to avoid out-of-bounds
-	// array access during the loops. We iterate only over valid grid cells.
-	cMinX := max(0, uMinX)
-	cMinY := max(0, uMinY)
-	cMinZ := max(0, uMinZ)
-	cMaxX := min(g.sizeX-1, uMaxX)
-	cMaxY := min(g.sizeY-1, uMaxY)
-	cMaxZ := min(g.sizeZ-1, uMaxZ)
-
-	for z := cMinZ; z <= cMaxZ; z++ {
+	// remove from old cells that are no longer covered (`O(|old|)`)
+	oldCMinX := max(0, oldMinX)
+	oldCMinY := max(0, oldMinY)
+	oldCMinZ := max(0, oldMinZ)
+	oldCMaxX := min(g.sizeX-1, oldMaxX)
+	oldCMaxY := min(g.sizeY-1, oldMaxY)
+	oldCMaxZ := min(g.sizeZ-1, oldMaxZ)
+	for z := oldCMinZ; z <= oldCMaxZ; z++ {
 		zOffset := z * g.strideZ
-		for y := cMinY; y <= cMaxY; y++ {
+		for y := oldCMinY; y <= oldCMaxY; y++ {
 			yOffset := zOffset + (y * g.strideY)
-			for x := cMinX; x <= cMaxX; x++ {
-				// Determine if the current cell belongs to the old and/or new bounding boxes.
-				// We use the UNCLAMPED old/new boundaries here to ensure the logic remains
-				// mathematically correct even if part of the object was outside the grid bounds.
-				inOld := x >= oldMinX && x <= oldMaxX && y >= oldMinY && y <= oldMaxY && z >= oldMinZ && z <= oldMaxZ
+			for x := oldCMinX; x <= oldCMaxX; x++ {
 				inNew := x >= newMinX && x <= newMaxX && y >= newMinY && y <= newMaxY && z >= newMinZ && z <= newMaxZ
+				if !inNew {
+					g.removeFromCell(x+yOffset, itemID)
+				}
+			}
+		}
+	}
 
-				if inOld && !inNew {
-					// Object has left this cell: remove it.
-					cellIdx := x + yOffset
-					g.removeFromCell(cellIdx, itemID)
-				} else if inNew && !inOld {
-					// Object has entered this cell: add it.
-					cellIdx := x + yOffset
-					g.addToCell(cellIdx, item, itemID)
+	// add to new cells that were not previously covered (`O(|new|)`)
+	newCMinX := max(0, newMinX)
+	newCMinY := max(0, newMinY)
+	newCMinZ := max(0, newMinZ)
+	newCMaxX := min(g.sizeX-1, newMaxX)
+	newCMaxY := min(g.sizeY-1, newMaxY)
+	newCMaxZ := min(g.sizeZ-1, newMaxZ)
+	for z := newCMinZ; z <= newCMaxZ; z++ {
+		zOffset := z * g.strideZ
+		for y := newCMinY; y <= newCMaxY; y++ {
+			yOffset := zOffset + (y * g.strideY)
+			for x := newCMinX; x <= newCMaxX; x++ {
+				inOld := x >= oldMinX && x <= oldMaxX && y >= oldMinY && y <= oldMaxY && z >= oldMinZ && z <= oldMaxZ
+				if !inOld {
+					g.addToCell(x+yOffset, item, itemID)
 				}
 			}
 		}
@@ -343,8 +342,24 @@ func (g *Grid[T]) Move(item T, oldMin, oldMax, newMin, newMax geometry.Point64) 
 	return inBounds
 }
 
+func satAddCellExtent(origin, cells int64, shift uint8) int64 {
+	uCells := uint64(cells) // #nosec G115 -- `cells >= 1`
+	if shift > 0 && uCells > (math.MaxUint64>>shift) {
+		return math.MaxInt64
+	}
+	extent := uCells << shift
+	if extent >= geometry.AbsDiff(math.MaxInt64, origin) {
+		return math.MaxInt64
+	}
+	return int64(uint64(origin) + extent) // #nosec G115 -- checked `< math.MaxInt64` above
+}
+
 func (g *Grid[T]) WorldBounds() (geometry.Point64, geometry.Point64) {
-	return geometry.Point64{X: g.originX, Y: g.originY, Z: g.originZ}, geometry.Point64{X: g.originX + g.sizeX<<g.shiftBits, Y: g.originY + g.sizeY<<g.shiftBits, Z: g.originZ + g.sizeZ<<g.shiftBits}
+	return geometry.Point64{X: g.originX, Y: g.originY, Z: g.originZ}, geometry.Point64{
+		X: satAddCellExtent(g.originX, g.sizeX, g.shiftBits),
+		Y: satAddCellExtent(g.originY, g.sizeY, g.shiftBits),
+		Z: satAddCellExtent(g.originZ, g.sizeZ, g.shiftBits),
+	}
 }
 
 type querySlot struct {
@@ -401,6 +416,9 @@ func (qc *QueryContext[T]) Reset() {
 }
 
 func (qc *QueryContext[T]) grow() {
+	if qc.queryID == 0 {
+		qc.queryID = 1
+	}
 	previousSlots := qc.slots
 	newCapacity := len(previousSlots) * 2
 	if newCapacity == 0 {
@@ -447,6 +465,9 @@ func (qc *QueryContext[T]) Seen(id uint64) bool {
 }
 
 func (qc *QueryContext[T]) insertHash(id uint64) bool {
+	if qc.queryID == 0 {
+		qc.queryID = 1
+	}
 	if qc.count*2 >= len(qc.slots) {
 		qc.grow()
 	}
@@ -467,6 +488,34 @@ func (qc *QueryContext[T]) insertHash(id uint64) bool {
 	}
 }
 
+func axisMinCell(coord, origin, size int64, shift uint8) int64 {
+	if coord <= origin {
+		return 0
+	}
+	delta := geometry.AbsDiff(coord, origin)
+	c := delta >> shift
+	mask := (uint64(1) << shift) - 1
+	// step back one cell when `searchMin` lands exactly on a cell boundary so half-open `[a, searchMin)` is included
+	if (delta&mask) == 0 && c > 0 {
+		c--
+	}
+	if c >= uint64(size) { // #nosec G115 -- `size >= 1`
+		return size
+	}
+	return int64(c) // #nosec G115 -- bounded by `size`
+}
+
+func axisMaxCell(coord, origin, size int64, shift uint8) int64 {
+	if coord < origin {
+		return -1
+	}
+	c := geometry.AbsDiff(coord, origin) >> shift
+	if c >= uint64(size) { // #nosec G115 -- `size >= 1`
+		return size - 1
+	}
+	return int64(c) // #nosec G115 -- bounded by `size - 1`
+}
+
 // QueryBuf queries all entities whose [minB, maxB] bounds intersect the closed box [searchMin, searchMax].
 // It does not mutate Grid state or entity state, making it safe for concurrent reads across goroutines.
 func (g *Grid[T]) QueryBuf(searchMin, searchMax geometry.Point64, qctx *QueryContext[T]) []T {
@@ -475,15 +524,16 @@ func (g *Grid[T]) QueryBuf(searchMin, searchMax geometry.Point64, qctx *QueryCon
 	}
 	qctx.Reset()
 
-	minX, minY, minZ := g.worldToCell(searchMin.X, searchMin.Y, searchMin.Z)
-	maxX, maxY, maxZ := g.worldToCell(searchMax.X, searchMax.Y, searchMax.Z)
+	if searchMin.X > searchMax.X || searchMin.Y > searchMax.Y || searchMin.Z > searchMax.Z {
+		return qctx.Buffer
+	}
 
-	minX = max(0, minX)
-	minY = max(0, minY)
-	minZ = max(0, minZ)
-	maxX = min(g.sizeX-1, maxX)
-	maxY = min(g.sizeY-1, maxY)
-	maxZ = min(g.sizeZ-1, maxZ)
+	minX := axisMinCell(searchMin.X, g.originX, g.sizeX, g.shiftBits)
+	minY := axisMinCell(searchMin.Y, g.originY, g.sizeY, g.shiftBits)
+	minZ := axisMinCell(searchMin.Z, g.originZ, g.sizeZ, g.shiftBits)
+	maxX := axisMaxCell(searchMax.X, g.originX, g.sizeX, g.shiftBits)
+	maxY := axisMaxCell(searchMax.Y, g.originY, g.sizeY, g.shiftBits)
+	maxZ := axisMaxCell(searchMax.Z, g.originZ, g.sizeZ, g.shiftBits)
 
 	if minX > maxX || minY > maxY || minZ > maxZ {
 		return qctx.Buffer

@@ -1,6 +1,7 @@
 package grid_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/arrangio/core/entity"
@@ -465,5 +466,63 @@ func TestGrid_OutOfBoundsReporting(t *testing.T) {
 	// Move back inside -> returns true
 	if !g.Move(inside, newMin, newMax, oldMin, oldMax) {
 		t.Errorf("Move(back inside) = false, want true")
+	}
+}
+
+func TestGrid_MoveLongJumpAndWorldBoundsOverflow(t *testing.T) {
+	// 100x100x100 grid: union-box Move would do 1M iterations per jump
+	g, err := grid.NewGrid[*entity.Entity](3, 0, 0, 0, 800, 800, 800, 64)
+	if err != nil {
+		t.Fatalf("NewGrid failed: %v", err)
+	}
+	e := entity.BuildTestEntity(entity.TestEntity{
+		ID:     1,
+		Anchor: geometry.Point64{X: 0, Y: 0, Z: 0},
+		W:      4, H: 4, D: 4,
+	})
+	if !g.Insert(e) {
+		t.Fatal("Insert failed")
+	}
+
+	oldMin, oldMax := e.WorldBounds()
+	e.State.Anchor = geometry.Point64{X: 792, Y: 792, Z: 792}
+	newMin, newMax := e.WorldBounds()
+	if !g.Move(e, oldMin, oldMax, newMin, newMax) {
+		t.Fatal("Move far corner returned false")
+	}
+
+	qc := grid.NewQueryContext[*entity.Entity](8)
+	if got := g.QueryBuf(geometry.Point64{X: 0, Y: 0, Z: 0}, geometry.Point64{X: 16, Y: 16, Z: 16}, qc); len(got) != 0 {
+		t.Fatalf("expected old corner empty, got %d items", len(got))
+	}
+	if got := g.QueryBuf(geometry.Point64{X: 790, Y: 790, Z: 790}, geometry.Point64{X: 800, Y: 800, Z: 800}, qc); len(got) != 1 || got[0].ID != 1 {
+		t.Fatalf("expected entity 1 at far corner, got %v", got)
+	}
+
+	// outside-to-outside jump must remain fast and return false
+	if g.Move(e, geometry.Point64{X: -100, Y: -100, Z: -100}, geometry.Point64{X: -90, Y: -90, Z: -90},
+		geometry.Point64{X: 900, Y: 900, Z: 900}, geometry.Point64{X: 910, Y: 910, Z: 910}) {
+		t.Fatal("outside-to-outside Move must return false")
+	}
+
+	// maxBoundsToCell with MinInt64 must not underflow/panic
+	extreme := entity.BuildTestEntity(entity.TestEntity{
+		ID:     2,
+		Anchor: geometry.Point64{X: math.MinInt64, Y: math.MinInt64, Z: math.MinInt64},
+		W:      1, H: 1, D: 1,
+	})
+	_ = g.Move(extreme, geometry.Point64{X: math.MinInt64, Y: math.MinInt64, Z: math.MinInt64},
+		geometry.Point64{X: math.MinInt64, Y: math.MinInt64, Z: math.MinInt64},
+		geometry.Point64{X: math.MinInt64, Y: math.MinInt64, Z: math.MinInt64},
+		geometry.Point64{X: math.MinInt64, Y: math.MinInt64, Z: math.MinInt64})
+
+	// WorldBounds saturation on large shiftBits
+	big, err := grid.NewGrid[*entity.Entity](60, 0, 0, 0, math.MaxInt64, 1, 1, 0)
+	if err != nil {
+		t.Fatalf("NewGrid big failed: %v", err)
+	}
+	wMin, wMax := big.WorldBounds()
+	if wMax.X < wMin.X || wMax.X != math.MaxInt64 {
+		t.Fatalf("WorldBounds overflowed: min=%v max=%v", wMin, wMax)
 	}
 }

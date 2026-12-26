@@ -1,6 +1,7 @@
 package grid_test
 
 import (
+	"math"
 	"slices"
 	"sync"
 	"testing"
@@ -212,5 +213,67 @@ func TestQueryBuf_CellBoundary(t *testing.T) {
 	res := g.QueryBuf(geometry.Point64{X: 0, Y: 0, Z: 0}, geometry.Point64{X: 8, Y: 8, Z: 8}, qctx)
 	if len(res) != 1 || res[0].ID != 1 {
 		t.Fatalf("expected [entity 1] on closed boundary [0..8], got %v", res)
+	}
+
+	// symmetric `searchMin` cell-boundary case: entity `[0, 8)` lives in cell 0 only
+	eLeft := entity.BuildTestEntity(entity.TestEntity{
+		ID:     2,
+		Anchor: geometry.Point64{X: 0, Y: 0, Z: 0},
+		W:      8, H: 8, D: 8,
+	})
+	if !g.Insert(eLeft) {
+		t.Fatal("Insert eLeft failed")
+	}
+	resLeft := g.QueryBuf(geometry.Point64{X: 8, Y: 0, Z: 0}, geometry.Point64{X: 16, Y: 8, Z: 8}, qctx)
+	foundLeft := false
+	for _, item := range resLeft {
+		if item.ID == 2 {
+			foundLeft = true
+		}
+	}
+	if !foundLeft {
+		t.Fatalf("expected entity 2 on searchMin boundary x=8, got %v", resLeft)
+	}
+
+	// inverted empty window inside a single cell must return empty
+	resEmpty := g.QueryBuf(geometry.Point64{X: 5, Y: 0, Z: 0}, geometry.Point64{X: 3, Y: 8, Z: 8}, qctx)
+	if len(resEmpty) != 0 {
+		t.Fatalf("inverted query box returned %d items, want 0", len(resEmpty))
+	}
+
+	// upper grid boundary: entity ending at 64 found by query starting at 64
+	eEdge := entity.BuildTestEntity(entity.TestEntity{
+		ID:     3,
+		Anchor: geometry.Point64{X: 56, Y: 0, Z: 0},
+		W:      8, H: 8, D: 8,
+	})
+	if !g.Insert(eEdge) {
+		t.Fatal("Insert eEdge failed")
+	}
+	resEdge := g.QueryBuf(geometry.Point64{X: 64, Y: 0, Z: 0}, geometry.Point64{X: 80, Y: 8, Z: 8}, qctx)
+	if len(resEdge) != 1 || resEdge[0].ID != 3 {
+		t.Fatalf("expected [entity 3] on upper boundary x=64, got %v", resEdge)
+	}
+
+	// extreme MinInt64..MaxInt64 query must not overflow
+	resAll := g.QueryBuf(
+		geometry.Point64{X: math.MinInt64, Y: math.MinInt64, Z: math.MinInt64},
+		geometry.Point64{X: math.MaxInt64, Y: math.MaxInt64, Z: math.MaxInt64},
+		qctx,
+	)
+	if len(resAll) != 3 {
+		t.Fatalf("extreme full-range query returned %d items, want 3", len(resAll))
+	}
+}
+
+func TestQueryContext_ZeroValueSeenDoesNotHang(t *testing.T) {
+	var qc grid.QueryContext[*entity.Entity]
+	for id := uint64(0); id < 32; id++ {
+		if qc.Seen(id) {
+			t.Fatalf("first Seen(%d) on zero-value QueryContext returned true", id)
+		}
+		if !qc.Seen(id) {
+			t.Fatalf("second Seen(%d) on zero-value QueryContext returned false", id)
+		}
 	}
 }
