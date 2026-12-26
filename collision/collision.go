@@ -2,353 +2,135 @@ package collision
 
 import "github.com/arrangio/core/geometry"
 
+// `CheckCollision` reports whether two half-open footprints share at least one voxel
 func CheckCollision(a, b *geometry.Footprint) bool {
-	if a == nil || a.Shape == nil || b == nil || b.Shape == nil {
+	if a == nil || b == nil || isNilShape(a.Shape) || isNilShape(b.Shape) {
 		return false
 	}
 
-	aMin, aMax := a.Shape.Bounds()
-	bMin, bMax := b.Shape.Bounds()
+	aMin, aMax := a.WorldBounds()
+	bMin, bMax := b.WorldBounds()
 
-	aMinX := a.Anchor.X + int64(aMin.X)
-	aMaxX := a.Anchor.X + int64(aMax.X)
-	aMinY := a.Anchor.Y + int64(aMin.Y)
-	aMaxY := a.Anchor.Y + int64(aMax.Y)
-	aMinZ := a.Anchor.Z + int64(aMin.Z)
-	aMaxZ := a.Anchor.Z + int64(aMax.Z)
-
-	bMinX := b.Anchor.X + int64(bMin.X)
-	bMaxX := b.Anchor.X + int64(bMax.X)
-	bMinY := b.Anchor.Y + int64(bMin.Y)
-	bMaxY := b.Anchor.Y + int64(bMax.Y)
-	bMinZ := b.Anchor.Z + int64(bMin.Z)
-	bMaxZ := b.Anchor.Z + int64(bMax.Z)
-
-	// Degenerate checks: objects with non-positive volume cannot collide
-	if aMinX >= aMaxX || aMinY >= aMaxY || aMinZ >= aMaxZ ||
-		bMinX >= bMaxX || bMinY >= bMaxY || bMinZ >= bMaxZ {
+	// degenerate objects with non-positive volume cannot collide
+	if aMin.X >= aMax.X || aMin.Y >= aMax.Y || aMin.Z >= aMax.Z ||
+		bMin.X >= bMax.X || bMin.Y >= bMax.Y || bMin.Z >= bMax.Z {
 		return false
 	}
 
-	// broad-phase: objects do not overlap if their bounds do not
-	if aMinX >= bMaxX || aMaxX <= bMinX ||
-		aMinY >= bMaxY || aMaxY <= bMinY ||
-		aMinZ >= bMaxZ || aMaxZ <= bMinZ {
+	// broad-phase check for half-open `[min, max)` overlap
+	if aMin.X >= bMax.X || aMax.X <= bMin.X ||
+		aMin.Y >= bMax.Y || aMax.Y <= bMin.Y ||
+		aMin.Z >= bMax.Z || aMax.Z <= bMin.Z {
 		return false
 	}
 
-	// narrow phase
-	// box optimization -- if two objects are boxes, their
-	// AABB overlap equals their overlap
+	// narrow phase: two pure boxes collide whenever their AABBs overlap
 	aIsBox := isPureBox(a.Shape)
 	bIsBox := isPureBox(b.Shape)
 	if aIsBox && bIsBox {
 		return true
 	}
 
-	// Pre-calculate intersection region to skip checking points of A
-	// that we know definitively aren't inside B's bounding box.
-	// This reduces the number of full intersection loop iterations.
+	oMin := geometry.Point64{
+		X: max(aMin.X, bMin.X),
+		Y: max(aMin.Y, bMin.Y),
+		Z: max(aMin.Z, bMin.Z),
+	}
+	oMax := geometry.Point64{
+		X: min(aMax.X, bMax.X),
+		Y: min(aMax.Y, bMax.Y),
+		Z: min(aMax.Z, bMax.Z),
+	}
+	volInter := (oMax.X - oMin.X) * (oMax.Y - oMin.Y) * (oMax.Z - oMin.Z)
 
-	oMinX := max(aMinX, bMinX)
-	oMaxX := min(aMaxX, bMaxX)
-	oMinY := max(aMinY, bMinY)
-	oMaxY := min(aMaxY, bMaxY)
-	oMinZ := max(aMinZ, bMinZ)
-	oMaxZ := min(aMaxZ, bMaxZ)
-
-	// Convert overlap bounds back to A's local space
-	// #nosec G115 -- mathematically safe (bounds checked beforehand)
-	var (
-		localAMinX = int16(oMinX - a.Anchor.X)
-		localAMaxX = int16(oMaxX - a.Anchor.X)
-		localAMinY = int16(oMinY - a.Anchor.Y)
-		localAMaxY = int16(oMaxY - a.Anchor.Y)
-		localAMinZ = int16(oMinZ - a.Anchor.Z)
-		localAMaxZ = int16(oMaxZ - a.Anchor.Z)
-	)
-
-	// Convert overlap bounds back to B's local space
-	// #nosec G115
-	var (
-		localBMinX = int16(oMinX - b.Anchor.X)
-		localBMaxX = int16(oMaxX - b.Anchor.X)
-		localBMinY = int16(oMinY - b.Anchor.Y)
-		localBMaxY = int16(oMaxY - b.Anchor.Y)
-		localBMinZ = int16(oMinZ - b.Anchor.Z)
-		localBMaxZ = int16(oMaxZ - b.Anchor.Z)
-	)
-
-	// Iterate ONLY through the intersection bounds
-	// This avoids iterating through the entire shape a!
-
-	// We check if a point in the intersection region is part of a.
-	// If it is, we check if it is part of b.
-	// If both, we have a collision.
-
-	switch bShape := b.Shape.(type) {
-	case geometry.Box, *geometry.Box:
-		// b is a box, so if a point is within the intersection bounds,
-		// it is GUARANTEED to be inside b! We just need to check if it's in a.
-		switch aShape := a.Shape.(type) {
-		case *geometry.VoxelShape:
-			return voxelOverlapsLocalBounds(aShape, localAMinX, localAMinY, localAMinZ, localAMaxX, localAMaxY, localAMaxZ)
-		case *geometry.RotatedShape:
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				for y := localAMinY; y < localAMaxY; y++ {
-					for x := localAMinX; x < localAMaxX; x++ {
-						if aShape.Contains(x, y, z) {
-							return true
-						}
-					}
-				}
-			}
-		default:
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				for y := localAMinY; y < localAMaxY; y++ {
-					for x := localAMinX; x < localAMaxX; x++ {
-						if a.Shape.Contains(x, y, z) {
-							return true
-						}
-					}
-				}
-			}
-		}
-	case *geometry.VoxelShape:
-		switch aShape := a.Shape.(type) {
-		case *geometry.Box, geometry.Box:
-			// a is a box, so any point in the intersection is guaranteed to be in a.
-			return voxelOverlapsLocalBounds(bShape, localBMinX, localBMinY, localBMinZ, localBMaxX, localBMaxY, localBMaxZ)
-		case *geometry.VoxelShape:
-			bz := localBMinZ
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				by := localBMinY
-				for y := localAMinY; y < localAMaxY; y++ {
-					bx := localBMinX
-					for x := localAMinX; x < localAMaxX; x++ {
-						if aShape.Contains(x, y, z) {
-							if bShape.Contains(bx, by, bz) {
-								return true
-							}
-						}
-						bx++
-					}
-					by++
-				}
-				bz++
-			}
-		case *geometry.RotatedShape:
-			bz := localBMinZ
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				by := localBMinY
-				for y := localAMinY; y < localAMaxY; y++ {
-					bx := localBMinX
-					for x := localAMinX; x < localAMaxX; x++ {
-						if aShape.Contains(x, y, z) {
-							if bShape.Contains(bx, by, bz) {
-								return true
-							}
-						}
-						bx++
-					}
-					by++
-				}
-				bz++
-			}
-		default:
-			bz := localBMinZ
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				by := localBMinY
-				for y := localAMinY; y < localAMaxY; y++ {
-					bx := localBMinX
-					for x := localAMinX; x < localAMaxX; x++ {
-						if a.Shape.Contains(x, y, z) {
-							if bShape.Contains(bx, by, bz) {
-								return true
-							}
-						}
-						bx++
-					}
-					by++
-				}
-				bz++
-			}
-		}
-	case *geometry.RotatedShape:
-		switch aShape := a.Shape.(type) {
-		case *geometry.Box:
-			// a is a box, so any point in the intersection is guaranteed to be in a.
-			for z := localBMinZ; z < localBMaxZ; z++ {
-				for y := localBMinY; y < localBMaxY; y++ {
-					for x := localBMinX; x < localBMaxX; x++ {
-						if bShape.Contains(x, y, z) {
-							return true
-						}
-					}
-				}
-			}
-		case geometry.Box:
-			// a is a box, so any point in the intersection is guaranteed to be in a.
-			for z := localBMinZ; z < localBMaxZ; z++ {
-				for y := localBMinY; y < localBMaxY; y++ {
-					for x := localBMinX; x < localBMaxX; x++ {
-						if bShape.Contains(x, y, z) {
-							return true
-						}
-					}
-				}
-			}
-		case *geometry.VoxelShape:
-			bz := localBMinZ
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				by := localBMinY
-				for y := localAMinY; y < localAMaxY; y++ {
-					bx := localBMinX
-					for x := localAMinX; x < localAMaxX; x++ {
-						if aShape.Contains(x, y, z) {
-							if bShape.Contains(bx, by, bz) {
-								return true
-							}
-						}
-						bx++
-					}
-					by++
-				}
-				bz++
-			}
-		case *geometry.RotatedShape:
-			bz := localBMinZ
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				by := localBMinY
-				for y := localAMinY; y < localAMaxY; y++ {
-					bx := localBMinX
-					for x := localAMinX; x < localAMaxX; x++ {
-						if aShape.Contains(x, y, z) {
-							if bShape.Contains(bx, by, bz) {
-								return true
-							}
-						}
-						bx++
-					}
-					by++
-				}
-				bz++
-			}
-		default:
-			bz := localBMinZ
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				by := localBMinY
-				for y := localAMinY; y < localAMaxY; y++ {
-					bx := localBMinX
-					for x := localAMinX; x < localAMaxX; x++ {
-						if a.Shape.Contains(x, y, z) {
-							if bShape.Contains(bx, by, bz) {
-								return true
-							}
-						}
-						bx++
-					}
-					by++
-				}
-				bz++
-			}
-		}
-	default:
-		switch aShape := a.Shape.(type) {
-		case *geometry.Box:
-			// a is a box, so any point in the intersection is guaranteed to be in a.
-			for z := localBMinZ; z < localBMaxZ; z++ {
-				for y := localBMinY; y < localBMaxY; y++ {
-					for x := localBMinX; x < localBMaxX; x++ {
-						if b.Shape.Contains(x, y, z) {
-							return true
-						}
-					}
-				}
-			}
-		case geometry.Box:
-			// a is a box, so any point in the intersection is guaranteed to be in a.
-			for z := localBMinZ; z < localBMaxZ; z++ {
-				for y := localBMinY; y < localBMaxY; y++ {
-					for x := localBMinX; x < localBMaxX; x++ {
-						if b.Shape.Contains(x, y, z) {
-							return true
-						}
-					}
-				}
-			}
-		case *geometry.VoxelShape:
-			bz := localBMinZ
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				by := localBMinY
-				for y := localAMinY; y < localAMaxY; y++ {
-					bx := localBMinX
-					for x := localAMinX; x < localAMaxX; x++ {
-						if aShape.Contains(x, y, z) {
-							if b.Shape.Contains(bx, by, bz) {
-								return true
-							}
-						}
-						bx++
-					}
-					by++
-				}
-				bz++
-			}
-		case *geometry.RotatedShape:
-			bz := localBMinZ
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				by := localBMinY
-				for y := localAMinY; y < localAMaxY; y++ {
-					bx := localBMinX
-					for x := localAMinX; x < localAMaxX; x++ {
-						if aShape.Contains(x, y, z) {
-							if b.Shape.Contains(bx, by, bz) {
-								return true
-							}
-						}
-						bx++
-					}
-					by++
-				}
-				bz++
-			}
-		default:
-			bz := localBMinZ
-			for z := localAMinZ; z < localAMaxZ; z++ {
-				by := localBMinY
-				for y := localAMinY; y < localAMaxY; y++ {
-					bx := localBMinX
-					for x := localAMinX; x < localAMaxX; x++ {
-						if a.Shape.Contains(x, y, z) {
-							if b.Shape.Contains(bx, by, bz) {
-								return true
-							}
-						}
-						bx++
-					}
-					by++
-				}
-				bz++
-			}
-		}
+	// #nosec G115 -- intersection lies inside both shapes' local int16 bounds
+	localAMin := geometry.Point{
+		X: int16(oMin.X - a.Anchor.X),
+		Y: int16(oMin.Y - a.Anchor.Y),
+		Z: int16(oMin.Z - a.Anchor.Z),
+	}
+	// #nosec G115 -- intersection lies inside both shapes' local int16 bounds
+	localAMax := geometry.Point{
+		X: int16(oMax.X - a.Anchor.X),
+		Y: int16(oMax.Y - a.Anchor.Y),
+		Z: int16(oMax.Z - a.Anchor.Z),
+	}
+	// #nosec G115 -- intersection lies inside both shapes' local int16 bounds
+	localBMin := geometry.Point{
+		X: int16(oMin.X - b.Anchor.X),
+		Y: int16(oMin.Y - b.Anchor.Y),
+		Z: int16(oMin.Z - b.Anchor.Z),
+	}
+	// #nosec G115 -- intersection lies inside both shapes' local int16 bounds
+	localBMax := geometry.Point{
+		X: int16(oMax.X - b.Anchor.X),
+		Y: int16(oMax.Y - b.Anchor.Y),
+		Z: int16(oMax.Z - b.Anchor.Z),
 	}
 
+	if bIsBox {
+		return shapeOverlapsLocalBounds(a.Shape, localAMin, localAMax, volInter)
+	}
+	if aIsBox {
+		return shapeOverlapsLocalBounds(b.Shape, localBMin, localBMax, volInter)
+	}
+
+	offX := int32(localBMin.X) - int32(localAMin.X)
+	offY := int32(localBMin.Y) - int32(localAMin.Y)
+	offZ := int32(localBMin.Z) - int32(localAMin.Z)
+
+	countA, okA := shapePointCount(a.Shape)
+	countB, okB := shapePointCount(b.Shape)
+
+	// iterate sparse voxel points instead of scanning huge empty intersections
+	if okA && int64(countA) <= volInter && (!okB || countA <= countB) {
+		return forEachPointHitsOther(a.Shape, b.Shape, localAMin, localAMax, offX, offY, offZ)
+	}
+	if okB && int64(countB) <= volInter {
+		return forEachPointHitsOther(b.Shape, a.Shape, localBMin, localBMax, -offX, -offY, -offZ)
+	}
+
+	bz := localBMin.Z
+	for z := localAMin.Z; z < localAMax.Z; z++ {
+		by := localBMin.Y
+		for y := localAMin.Y; y < localAMax.Y; y++ {
+			bx := localBMin.X
+			for x := localAMin.X; x < localAMax.X; x++ {
+				if a.Shape.Contains(x, y, z) && b.Shape.Contains(bx, by, bz) {
+					return true
+				}
+				bx++
+			}
+			by++
+		}
+		bz++
+	}
 	return false
+}
+
+func isNilShape(s geometry.Shape) bool {
+	if s == nil {
+		return true
+	}
+	switch x := s.(type) {
+	case *geometry.Box:
+		return x == nil
+	case *geometry.VoxelShape:
+		return x == nil
+	case *geometry.RotatedShape:
+		return x == nil || isNilShape(x.Unwrap())
+	default:
+		return false
+	}
 }
 
 func isPureBox(s geometry.Shape) bool {
 	if s == nil {
 		return false
 	}
-
 	if rs, ok := s.(*geometry.RotatedShape); ok {
 		return isPureBox(rs.Unwrap())
 	}
-
-	// OPTIMIZATION: Detect pure boxes whether passed by pointer or value.
-	// Allows the narrow phase optimization to short-circuit AABB overlap correctly
-	// for value-type geometry.Box, significantly reducing collision check time for value-types (e.g. ~260ns to ~21ns).
 	switch s.(type) {
 	case *geometry.Box, geometry.Box:
 		return true
@@ -357,30 +139,104 @@ func isPureBox(s geometry.Shape) bool {
 	}
 }
 
-func voxelOverlapsLocalBounds(vs *geometry.VoxelShape, minX, minY, minZ, maxX, maxY, maxZ int16) bool {
-	volInter := int64(maxX-minX) * int64(maxY-minY) * int64(maxZ-minZ)
-	if volInter < int64(vs.PointCount()) {
-		for z := minZ; z < maxZ; z++ {
-			for y := minY; y < maxY; y++ {
-				for x := minX; x < maxX; x++ {
-					if vs.Contains(x, y, z) {
-						return true
-					}
+func shapePointCount(s geometry.Shape) (int, bool) {
+	for {
+		rs, ok := s.(*geometry.RotatedShape)
+		if !ok {
+			break
+		}
+		s = rs.Unwrap()
+	}
+	vs, ok := s.(*geometry.VoxelShape)
+	if !ok || vs == nil {
+		return 0, false
+	}
+	return vs.PointCount(), true
+}
+
+func forEachPointHitsOther(src, dst geometry.Shape, minPt, maxPt geometry.Point, offX, offY, offZ int32) bool {
+	// keep concrete `*geometry.VoxelShape` closure separate so it stays on the stack
+	if vs, ok := src.(*geometry.VoxelShape); ok {
+		hit := false
+		vs.ForEachPoint(func(p geometry.Point) bool {
+			if p.X >= minPt.X && p.X < maxPt.X &&
+				p.Y >= minPt.Y && p.Y < maxPt.Y &&
+				p.Z >= minPt.Z && p.Z < maxPt.Z {
+				// #nosec G115 -- `p` is inside intersection so offset stays inside `dst` local int16 bounds
+				dx := int16(int32(p.X) + offX)
+				// #nosec G115 -- `p` is inside intersection so offset stays inside `dst` local int16 bounds
+				dy := int16(int32(p.Y) + offY)
+				// #nosec G115 -- `p` is inside intersection so offset stays inside `dst` local int16 bounds
+				dz := int16(int32(p.Z) + offZ)
+				if dst.Contains(dx, dy, dz) {
+					hit = true
+					return false
 				}
 			}
-		}
-		return false
+			return true
+		})
+		return hit
 	}
 
 	hit := false
-	vs.ForEachPoint(func(p geometry.Point) bool {
-		if p.X >= minX && p.X < maxX &&
-			p.Y >= minY && p.Y < maxY &&
-			p.Z >= minZ && p.Z < maxZ {
-			hit = true
-			return false
+	src.ForEachPoint(func(p geometry.Point) bool {
+		if p.X >= minPt.X && p.X < maxPt.X &&
+			p.Y >= minPt.Y && p.Y < maxPt.Y &&
+			p.Z >= minPt.Z && p.Z < maxPt.Z {
+			// #nosec G115 -- `p` is inside intersection so offset stays inside `dst` local int16 bounds
+			dx := int16(int32(p.X) + offX)
+			// #nosec G115 -- `p` is inside intersection so offset stays inside `dst` local int16 bounds
+			dy := int16(int32(p.Y) + offY)
+			// #nosec G115 -- `p` is inside intersection so offset stays inside `dst` local int16 bounds
+			dz := int16(int32(p.Z) + offZ)
+			if dst.Contains(dx, dy, dz) {
+				hit = true
+				return false
+			}
 		}
 		return true
 	})
 	return hit
+}
+
+func shapeOverlapsLocalBounds(s geometry.Shape, minPt, maxPt geometry.Point, volInter int64) bool {
+	if n, ok := shapePointCount(s); ok && int64(n) <= volInter {
+		// keep concrete `*geometry.VoxelShape` closure separate so it stays on the stack
+		if vs, ok := s.(*geometry.VoxelShape); ok {
+			hit := false
+			vs.ForEachPoint(func(p geometry.Point) bool {
+				if p.X >= minPt.X && p.X < maxPt.X &&
+					p.Y >= minPt.Y && p.Y < maxPt.Y &&
+					p.Z >= minPt.Z && p.Z < maxPt.Z {
+					hit = true
+					return false
+				}
+				return true
+			})
+			return hit
+		}
+
+		hit := false
+		s.ForEachPoint(func(p geometry.Point) bool {
+			if p.X >= minPt.X && p.X < maxPt.X &&
+				p.Y >= minPt.Y && p.Y < maxPt.Y &&
+				p.Z >= minPt.Z && p.Z < maxPt.Z {
+				hit = true
+				return false
+			}
+			return true
+		})
+		return hit
+	}
+
+	for z := minPt.Z; z < maxPt.Z; z++ {
+		for y := minPt.Y; y < maxPt.Y; y++ {
+			for x := minPt.X; x < maxPt.X; x++ {
+				if s.Contains(x, y, z) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
