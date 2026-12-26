@@ -400,3 +400,129 @@ func TestNavGridMetricDistanceZeroAllocs(t *testing.T) {
 		t.Errorf("disconnected Distance allocated %.2f times/op, want 0", allocs)
 	}
 }
+
+func TestNavGridMetricMaxTotalCellsPreventsOOM(t *testing.T) {
+	_, err := NewNavGridMetric(NavGridConfig{
+		WorldMin: Point64{X: 0, Y: 0, Z: 0},
+		WorldMax: Point64{X: 100_000, Y: 100_000, Z: 0},
+		Step:     1,
+	}, nil)
+	if err == nil {
+		t.Fatal("expected MaxTotalCells error for 100k x 100k grid with Step=1")
+	}
+}
+
+func TestNavGridMetricForce2DZFilteringAndSameXY(t *testing.T) {
+	// ground floor Z in [0, 10); obstacle at Z in [20, 30) must be ignored
+	nav, err := NewNavGridMetric(NavGridConfig{
+		WorldMin: Point64{X: 0, Y: 0, Z: 0},
+		WorldMax: Point64{X: 30, Y: 10, Z: 10},
+		Step:     10,
+		Force2D:  true,
+	}, []Bounds64{
+		{Min: Point64{X: 10, Y: 0, Z: 20}, Max: Point64{X: 20, Y: 10, Z: 30}},
+	})
+	if err != nil {
+		t.Fatalf("NewNavGridMetric failed: %v", err)
+	}
+	if got := nav.Distance(Point64{X: 5, Y: 5, Z: 0}, Point64{X: 25, Y: 5, Z: 0}); got != 20 {
+		t.Fatalf("2D Distance with overhead obstacle = %v, want 20", got)
+	}
+	if got := nav.Distance(Point64{X: 5, Y: 5, Z: 0}, Point64{X: 5, Y: 5, Z: 99}); got != 0 {
+		t.Fatalf("2D Distance with same XY and different Z = %v, want 0", got)
+	}
+	// same-XY with a ground-floor blocked cell
+	navBlocked, err := NewNavGridMetric(NavGridConfig{
+		WorldMin: Point64{X: 0, Y: 0, Z: 0},
+		WorldMax: Point64{X: 30, Y: 10, Z: 10},
+		Step:     10,
+		Force2D:  true,
+	}, []Bounds64{
+		{Min: Point64{X: 10, Y: 0, Z: 0}, Max: Point64{X: 20, Y: 10, Z: 10}},
+	})
+	if err != nil {
+		t.Fatalf("NewNavGridMetric blocked failed: %v", err)
+	}
+	if got := navBlocked.Distance(Point64{X: 15, Y: 5, Z: 0}, Point64{X: 15, Y: 5, Z: 5}); got != 0 {
+		t.Fatalf("2D blocked same XY Distance = %v, want 0", got)
+	}
+
+	nx, ny, nz := navBlocked.Dims()
+	if nx != 3 || ny != 1 || nz != 1 || navBlocked.WalkableCount() != 2 || navBlocked.Step() != 10 || !navBlocked.Is2D() {
+		t.Fatalf("unexpected diagnostics: dims=(%d,%d,%d) walkable=%d step=%d is2D=%v",
+			nx, ny, nz, navBlocked.WalkableCount(), navBlocked.Step(), navBlocked.Is2D())
+	}
+
+	var nilNav *NavGridMetric
+	if nx, ny, nz = nilNav.Dims(); nx != 0 || ny != 0 || nz != 0 || nilNav.WalkableCount() != 0 || nilNav.Step() != 0 || nilNav.Is2D() {
+		t.Fatal("nil NavGridMetric diagnostics must return zero values")
+	}
+}
+
+func TestNavGridMetric3DAndObstacleClipping(t *testing.T) {
+	// disconnected 3D rooms separated by a full slab at Z in [10, 20)
+	nav3D, err := NewNavGridMetric(NavGridConfig{
+		WorldMin: Point64{X: 0, Y: 0, Z: 0},
+		WorldMax: Point64{X: 20, Y: 20, Z: 30},
+		Step:     10,
+	}, []Bounds64{
+		{Min: Point64{X: 0, Y: 0, Z: 10}, Max: Point64{X: 20, Y: 20, Z: 20}},
+	})
+	if err != nil {
+		t.Fatalf("NewNavGridMetric 3D failed: %v", err)
+	}
+	dLow := nav3D.Distance(Point64{X: 5, Y: 5, Z: 5}, Point64{X: 5, Y: 5, Z: 25})
+	dDiag := nav3D.Distance(Point64{X: 5, Y: 5, Z: 5}, Point64{X: 15, Y: 15, Z: 25})
+	if dDiag-dLow != 20 {
+		t.Fatalf("3D disconnected L1 diff = %v, want 20 (low=%v diag=%v)", dDiag-dLow, dLow, dDiag)
+	}
+
+	// Force2D flat obstacles (obs.Min.Z == obs.Max.Z) and clipping edge cases
+	nav2D, err := NewNavGridMetric(NavGridConfig{
+		WorldMin: Point64{X: 0, Y: 0, Z: 10},
+		WorldMax: Point64{X: 40, Y: 10, Z: 20},
+		Step:     10,
+		Force2D:  true,
+	}, []Bounds64{
+		// flat obstacle inside Z=[10, 20) blocks cell 1
+		{Min: Point64{X: 10, Y: 0, Z: 15}, Max: Point64{X: 20, Y: 10, Z: 15}},
+		// flat obstacle below WorldMin.Z (ignored)
+		{Min: Point64{X: 20, Y: 0, Z: 9}, Max: Point64{X: 30, Y: 10, Z: 9}},
+		// flat obstacle at WorldMax.Z (exclusive, ignored)
+		{Min: Point64{X: 20, Y: 0, Z: 20}, Max: Point64{X: 30, Y: 10, Z: 20}},
+		// inverted Z obstacle (ignored)
+		{Min: Point64{X: 20, Y: 0, Z: 18}, Max: Point64{X: 30, Y: 10, Z: 12}},
+		// empty X / Y / completely out-of-world obstacles (ignored)
+		{Min: Point64{X: 20, Y: 0, Z: 12}, Max: Point64{X: 20, Y: 10, Z: 18}},
+		{Min: Point64{X: 20, Y: 5, Z: 12}, Max: Point64{X: 30, Y: 5, Z: 18}},
+		{Min: Point64{X: -30, Y: 0, Z: 12}, Max: Point64{X: -10, Y: 10, Z: 18}},
+		{Min: Point64{X: 50, Y: 0, Z: 12}, Max: Point64{X: 70, Y: 10, Z: 18}},
+		// partially outside WorldMax blocks cell 3 only
+		{Min: Point64{X: 30, Y: 0, Z: 10}, Max: Point64{X: 60, Y: 10, Z: 20}},
+	})
+	if err != nil {
+		t.Fatalf("NewNavGridMetric flat 2D failed: %v", err)
+	}
+	// cells 0 and 2 are walkable; cells 1 and 3 are blocked
+	if nav2D.WalkableCount() != 2 {
+		t.Fatalf("WalkableCount() = %d, want 2", nav2D.WalkableCount())
+	}
+
+	// explicit MaxTotalCells boundary
+	if _, err := NewNavGridMetric(NavGridConfig{
+		WorldMin:      Point64{X: 0, Y: 0, Z: 0},
+		WorldMax:      Point64{X: 40, Y: 10, Z: 0},
+		Step:          10,
+		MaxTotalCells: 4,
+	}, nil); err != nil {
+		t.Fatalf("expected MaxTotalCells == totalCells to succeed, got %v", err)
+	}
+	if _, err := NewNavGridMetric(NavGridConfig{
+		WorldMin:      Point64{X: 0, Y: 0, Z: 0},
+		WorldMax:      Point64{X: 40, Y: 10, Z: 0},
+		Step:          10,
+		MaxTotalCells: 3,
+	}, nil); err == nil {
+		t.Fatal("expected MaxTotalCells < totalCells to fail")
+	}
+}

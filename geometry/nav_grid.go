@@ -8,7 +8,9 @@ import (
 const (
 	// `DefaultMaxNavPairCells` caps walkable cells when `NavGridConfig.MaxPairCells` is unset
 	DefaultMaxNavPairCells = 4096
-	navUnreachable         = uint16(0xFFFF)
+	// `DefaultMaxNavTotalCells` caps total grid cells before allocating buffers when `NavGridConfig.MaxTotalCells` is unset
+	DefaultMaxNavTotalCells  = 1_000_000
+	navUnreachable           = uint16(0xFFFF)
 	maxSupportedNavPairCells = int(navUnreachable) - 1
 )
 
@@ -18,6 +20,7 @@ type NavGridConfig struct {
 	Step               int64
 	Force2D            bool
 	MaxPairCells       int
+	MaxTotalCells      int
 }
 
 // `NavGridMetric` measures shortest-path grid distance around static obstacles
@@ -69,6 +72,10 @@ func NewNavGridMetric(cfg NavGridConfig, obstacles []Bounds64) (*NavGridMetric, 
 		}
 	}
 
+	maxTotalCells := cfg.MaxTotalCells
+	if maxTotalCells <= 0 {
+		maxTotalCells = DefaultMaxNavTotalCells
+	}
 	if nx > math.MaxInt/ny {
 		return nil, fmt.Errorf("nav grid dimensions %dx%dx%d overflow int", nx, ny, nz)
 	}
@@ -77,6 +84,9 @@ func NewNavGridMetric(cfg NavGridConfig, obstacles []Bounds64) (*NavGridMetric, 
 		return nil, fmt.Errorf("nav grid dimensions %dx%dx%d overflow int", nx, ny, nz)
 	}
 	totalCells := nxy * nz
+	if totalCells > maxTotalCells {
+		return nil, fmt.Errorf("nav grid total cells %d exceed MaxTotalCells (%d); increase Step or MaxTotalCells", totalCells, maxTotalCells)
+	}
 
 	blocked := rasterizeObstacles(cfg, obstacles, nx, ny, nz, totalCells, is2D)
 
@@ -104,7 +114,10 @@ func NewNavGridMetric(cfg NavGridConfig, obstacles []Bounds64) (*NavGridMetric, 
 	}
 
 	nearestWalkable, exitSteps, queue := computeExitField(walkableCell, walkableID, nx, ny, nz, totalCells, is2D)
-	pairDist, maxWalkableSteps := computeAllPairsDist(walkableCell, walkableID, queue, nx, ny, nz, totalCells, is2D)
+	pairDist, maxWalkableSteps, err := computeAllPairsDist(walkableCell, walkableID, queue, nx, ny, nz, totalCells, is2D)
+	if err != nil {
+		return nil, err
+	}
 
 	unreachableBase := float64(uint64(maxWalkableSteps)+1) * float64(cfg.Step)
 	return &NavGridMetric{
@@ -123,9 +136,48 @@ func NewNavGridMetric(cfg NavGridConfig, obstacles []Bounds64) (*NavGridMetric, 
 	}, nil
 }
 
+// `Dims` returns the grid resolution `(nx, ny, nz)`
+func (m *NavGridMetric) Dims() (nx, ny, nz int) {
+	if m == nil {
+		return 0, 0, 0
+	}
+	return m.nx, m.ny, m.nz
+}
+
+// `WalkableCount` returns the number of walkable cells in the grid
+func (m *NavGridMetric) WalkableCount() int {
+	if m == nil {
+		return 0
+	}
+	return m.walkableCount
+}
+
+// `Step` returns the grid cell size
+func (m *NavGridMetric) Step() int64 {
+	if m == nil {
+		return 0
+	}
+	return m.step
+}
+
+// `Is2D` reports whether the grid ignores the Z axis for pathing
+func (m *NavGridMetric) Is2D() bool {
+	if m == nil {
+		return false
+	}
+	return m.is2D
+}
+
 // `Distance` returns shortest walkable grid distance between `a` and `b`
 func (m *NavGridMetric) Distance(a, b Point64) float64 {
-	if m == nil || a == b {
+	if m == nil {
+		return 0
+	}
+	if m.is2D {
+		if a.X == b.X && a.Y == b.Y {
+			return 0
+		}
+	} else if a == b {
 		return 0
 	}
 
@@ -202,6 +254,15 @@ func rasterizeObstacles(cfg NavGridConfig, obstacles []Bounds64, nx, ny, nz, tot
 		}
 		if is2D && obs.Max.Z < obs.Min.Z {
 			continue
+		}
+		if is2D && cfg.WorldMax.Z > cfg.WorldMin.Z {
+			if obs.Max.Z == obs.Min.Z {
+				if obs.Min.Z < cfg.WorldMin.Z || obs.Min.Z >= cfg.WorldMax.Z {
+					continue
+				}
+			} else if obs.Max.Z <= cfg.WorldMin.Z || obs.Min.Z >= cfg.WorldMax.Z {
+				continue
+			}
 		}
 
 		x0, x1, ok := clampCellRange(obs.Min.X, obs.Max.X, cfg.WorldMin.X, cfg.WorldMax.X, cfg.Step, nx)
@@ -292,9 +353,13 @@ func computeExitField(walkableCell []int, walkableID []int32, nx, ny, nz, totalC
 }
 
 // `computeAllPairsDist` runs BFS from each walkable cell to fill the upper-triangle shortest-path table `pairDist`
-func computeAllPairsDist(walkableCell []int, walkableID []int32, queue []int, nx, ny, nz, totalCells int, is2D bool) ([]uint16, uint16) {
+func computeAllPairsDist(walkableCell []int, walkableID []int32, queue []int, nx, ny, nz, totalCells int, is2D bool) ([]uint16, uint16, error) {
 	w := len(walkableCell)
-	triSize := w * (w + 1) / 2
+	triSize64 := int64(w) * int64(w+1) / 2
+	if triSize64 > int64(math.MaxInt) {
+		return nil, 0, fmt.Errorf("nav grid pair distance table size %d overflows int", triSize64)
+	}
+	triSize := int(triSize64)
 	pairDist := make([]uint16, triSize)
 	for i := range pairDist {
 		pairDist[i] = navUnreachable
@@ -336,7 +401,7 @@ func computeAllPairsDist(walkableCell []int, walkableID []int32, queue []int, nx
 			}
 		}
 	}
-	return pairDist, maxWalkableSteps
+	return pairDist, maxWalkableSteps, nil
 }
 
 // `cellNeighbors` returns the 4 (2D) or 6 (3D) adjacent flat cell indices of `cur` inside grid bounds
@@ -380,5 +445,5 @@ func cellNeighbors(cur, nx, ny, nz int, is2D bool) ([6]int, int) {
 
 // `triIdx` maps an ordered walkable pair `(u, v)` with `u <= v` into a flat index in the upper-triangle `pairDist`
 func triIdx(w, u, v int) int {
-	return u*w - (u*(u-1))/2 + (v - u)
+	return int(int64(u)*int64(w) - (int64(u)*int64(u-1))/2 + int64(v-u))
 }
