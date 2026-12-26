@@ -51,19 +51,36 @@ func (m RotationMask) Count() int {
 
 // return n-th allowed rotation if n <= allowed rotations
 func (m RotationMask) Nth(n int) (uint8, bool) {
-	if n < 0 {
+	if n < 0 || n >= 24 {
 		return 0, false
 	}
-	x := m
-	for i := 0; i < n; i++ {
+	x := m & RotAll24
+	for i := 0; i < n && x != 0; i++ {
 		x &= (x - 1)
 	}
 	if x == 0 {
 		return 0, false
 	}
-	return uint8(bits.TrailingZeros32(uint32(x))), true // #nosec G115 -- no more than 32 ones
+	return uint8(bits.TrailingZeros32(uint32(x))), true // #nosec G115 -- bounded to `[0, 23]`
 }
 
 func (m RotationMask) Without(rot uint8) RotationMask {
+	if rot >= 24 {
+		return m
+	}
 	return m &^ (1 << rot)
+}
+
+// `Normalize` masks out high bits and falls back to `RotNone` when empty
+func (m RotationMask) Normalize() RotationMask {
+	m &= RotAll24
+	if m == 0 {
+		return RotNone
+	}
+	return m
+}
+
+// `First` returns the lowest allowed rotation index after normalizing `m`
+func (m RotationMask) First() uint8 {
+	return uint8(bits.TrailingZeros32(uint32(m.Normalize()))) // #nosec G115 -- bounded to `[0, 23]`
 }

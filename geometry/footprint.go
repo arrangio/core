@@ -8,6 +8,9 @@ type Footprint struct {
 
 // broad check
 func (f *Footprint) IsInsideBound(wx, wy, wz int64) bool {
+	if f == nil || f.Shape == nil {
+		return false
+	}
 	min, max := f.Shape.Bounds()
 
 	return wx >= f.Anchor.X+int64(min.X) && wx < f.Anchor.X+int64(max.X) &&
@@ -16,7 +19,7 @@ func (f *Footprint) IsInsideBound(wx, wy, wz int64) bool {
 }
 
 func (f *Footprint) ContainsPoint(wx, wy, wz int64) bool {
-	if !f.IsInsideBound(wx, wy, wz) {
+	if f == nil || f.Shape == nil || !f.IsInsideBound(wx, wy, wz) {
 		return false
 	}
 
@@ -33,6 +36,12 @@ func (f *Footprint) ContainsPoint(wx, wy, wz int64) bool {
 
 // transform shape's relative local bounds into absolute world's space coordinates
 func (f *Footprint) WorldBounds() (min, max Point64) {
+	if f == nil {
+		return Point64{}, Point64{}
+	}
+	if f.Shape == nil {
+		return f.Anchor, f.Anchor
+	}
 	var localMin, localMax Point
 
 	// OPTIMIZATION: Devirtualize Shape.Bounds() for known fast paths.
@@ -41,10 +50,19 @@ func (f *Footprint) WorldBounds() (min, max Point64) {
 	case Box:
 		localMin, localMax = s.Bounds()
 	case *Box:
+		if s == nil {
+			return f.Anchor, f.Anchor
+		}
 		localMin, localMax = s.Bounds()
 	case *VoxelShape:
+		if s == nil {
+			return f.Anchor, f.Anchor
+		}
 		localMin, localMax = s.Bounds()
 	case *RotatedShape:
+		if s == nil {
+			return f.Anchor, f.Anchor
+		}
 		localMin, localMax = s.Bounds()
 	default:
 		localMin, localMax = f.Shape.Bounds()
@@ -63,6 +81,9 @@ func (f *Footprint) WorldBounds() (min, max Point64) {
 
 // check if `Shape` is a `Rotatable` interface and if so, use its methods
 func (f *Footprint) SetRotation(matrixIdx uint8) bool {
+	if f == nil || f.Shape == nil {
+		return false
+	}
 	if rs, ok := f.Shape.(Rotatable); ok {
 		rs.SetRotation(matrixIdx)
 		return true
@@ -71,6 +92,9 @@ func (f *Footprint) SetRotation(matrixIdx uint8) bool {
 }
 
 func (f *Footprint) GetRotation() uint8 {
+	if f == nil || f.Shape == nil {
+		return 0
+	}
 	if rs, ok := f.Shape.(Rotatable); ok {
 		return rs.GetRotation()
 	}

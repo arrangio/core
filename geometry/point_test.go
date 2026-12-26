@@ -66,13 +66,28 @@ func TestPointAndBounds64Helpers(t *testing.T) {
 	if a.Size() != (Point64{10, 10, 10}) || empty.Size() != (Point64{0, 5, 5}) {
 		t.Fatalf("Size mismatch: a=%v empty=%v", a.Size(), empty.Size())
 	}
-	if !a.Contains(Point64{0, 0, 0}) || a.Contains(Point64{10, 0, 0}) {
+	inv := Bounds64{Min: Point64{10, 10, 10}, Max: Point64{5, 4, 3}}
+	if !inv.IsEmpty() || inv.Size() != (Point64{0, 0, 0}) {
+		t.Fatalf("inverted bounds mismatch: empty=%v size=%v", inv.IsEmpty(), inv.Size())
+	}
+	if a.Center() != BoundsCenter(a.Min, a.Max) {
+		t.Fatalf("Center() = %v, want %v", a.Center(), BoundsCenter(a.Min, a.Max))
+	}
+	if !a.Contains(Point64{0, 0, 0}) ||
+		a.Contains(Point64{-1, 0, 0}) || a.Contains(Point64{10, 0, 0}) ||
+		a.Contains(Point64{0, -1, 0}) || a.Contains(Point64{0, 10, 0}) ||
+		a.Contains(Point64{0, 0, -1}) || a.Contains(Point64{0, 0, 10}) {
 		t.Fatal("Contains half-open check failed")
 	}
-	if !a.Overlaps(b) || a.Overlaps(empty) {
+	if !a.Overlaps(b) || a.Overlaps(empty) || empty.Overlaps(a) {
 		t.Fatal("Overlaps mismatch")
 	}
-	if a.Overlaps(Bounds64{Min: Point64{10, 0, 0}, Max: Point64{20, 10, 10}}) {
+	if a.Overlaps(Bounds64{Min: Point64{10, 0, 0}, Max: Point64{20, 10, 10}}) ||
+		a.Overlaps(Bounds64{Min: Point64{-10, 0, 0}, Max: Point64{0, 10, 10}}) ||
+		a.Overlaps(Bounds64{Min: Point64{0, 10, 0}, Max: Point64{10, 20, 10}}) ||
+		a.Overlaps(Bounds64{Min: Point64{0, -10, 0}, Max: Point64{10, 0, 10}}) ||
+		a.Overlaps(Bounds64{Min: Point64{0, 0, 10}, Max: Point64{10, 10, 20}}) ||
+		a.Overlaps(Bounds64{Min: Point64{0, 0, -10}, Max: Point64{10, 10, 0}}) {
 		t.Fatal("touching half-open boxes must not overlap")
 	}
 	if got := a.Intersection(b); got != (Bounds64{Min: Point64{5, 5, 5}, Max: Point64{10, 10, 8}}) {
