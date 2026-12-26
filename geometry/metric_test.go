@@ -49,3 +49,20 @@ func TestMetricsInt64NoOverflow(t *testing.T) {
 		t.Errorf("L2 overflow check produced invalid value %v", got)
 	}
 }
+
+func TestLInfMetricDominantAxes(t *testing.T) {
+	origin := Point64{}
+	cases := []struct {
+		pt   Point64
+		want float64
+	}{
+		{Point64{X: 9, Y: 2, Z: 3}, 9},
+		{Point64{X: 2, Y: 8, Z: 3}, 8},
+		{Point64{X: 2, Y: 3, Z: 7}, 7},
+	}
+	for _, tc := range cases {
+		if got := (LInfMetric{}).Distance(origin, tc.pt); got != tc.want {
+			t.Errorf("LInf(%v) = %v, want %v", tc.pt, got, tc.want)
+		}
+	}
+}

@@ -29,3 +29,62 @@ func TestBoundsCenterTranslationInvariance(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundsCenterNoOverflow(t *testing.T) {
+	const big = int64(5_000_000_000_000_000_000)
+	got := BoundsCenter(Point64{X: -big, Y: math.MinInt64, Z: 0}, Point64{X: big, Y: math.MaxInt64, Z: math.MaxInt64})
+	want := Point64{X: 0, Y: -1, Z: math.MaxInt64 / 2}
+	if got != want {
+		t.Fatalf("BoundsCenter overflow case = %v, want %v", got, want)
+	}
+}
+
+func TestPointAndBounds64Helpers(t *testing.T) {
+	p := Point{X: 1, Y: 2, Z: 3}.Add(Point{X: 4, Y: -1, Z: 2})
+	if p != (Point{X: 5, Y: 1, Z: 5}) {
+		t.Fatalf("Point.Add = %v", p)
+	}
+	if p.Sub(Point{X: 2, Y: 1, Z: 5}) != (Point{X: 3, Y: 0, Z: 0}) {
+		t.Fatalf("Point.Sub mismatch")
+	}
+
+	p64 := Point64{X: 10, Y: 20, Z: 30}.Add(Point64{X: -5, Y: 1, Z: 2})
+	if p64 != (Point64{X: 5, Y: 21, Z: 32}) {
+		t.Fatalf("Point64.Add = %v", p64)
+	}
+	if p64.Sub(Point64{X: 5, Y: 1, Z: 2}) != (Point64{X: 0, Y: 20, Z: 30}) {
+		t.Fatalf("Point64.Sub mismatch")
+	}
+
+	a := Bounds64{Min: Point64{0, 0, 0}, Max: Point64{10, 10, 10}}
+	b := Bounds64{Min: Point64{5, 5, 5}, Max: Point64{15, 12, 8}}
+	empty := Bounds64{Min: Point64{5, 5, 5}, Max: Point64{5, 10, 10}}
+
+	if a.IsEmpty() || !empty.IsEmpty() {
+		t.Fatal("IsEmpty mismatch")
+	}
+	if a.Size() != (Point64{10, 10, 10}) || empty.Size() != (Point64{0, 5, 5}) {
+		t.Fatalf("Size mismatch: a=%v empty=%v", a.Size(), empty.Size())
+	}
+	if !a.Contains(Point64{0, 0, 0}) || a.Contains(Point64{10, 0, 0}) {
+		t.Fatal("Contains half-open check failed")
+	}
+	if !a.Overlaps(b) || a.Overlaps(empty) {
+		t.Fatal("Overlaps mismatch")
+	}
+	if a.Overlaps(Bounds64{Min: Point64{10, 0, 0}, Max: Point64{20, 10, 10}}) {
+		t.Fatal("touching half-open boxes must not overlap")
+	}
+	if got := a.Intersection(b); got != (Bounds64{Min: Point64{5, 5, 5}, Max: Point64{10, 10, 8}}) {
+		t.Fatalf("Intersection = %+v", got)
+	}
+	if got := a.Intersection(empty); got != (Bounds64{}) {
+		t.Fatalf("disjoint Intersection = %+v", got)
+	}
+	if got := a.Union(b); got != (Bounds64{Min: Point64{0, 0, 0}, Max: Point64{15, 12, 10}}) {
+		t.Fatalf("Union = %+v", got)
+	}
+	if a.Union(empty) != a || empty.Union(b) != b {
+		t.Fatal("Union with empty failed")
+	}
+}
