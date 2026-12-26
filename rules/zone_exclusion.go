@@ -3,7 +3,6 @@ package rules
 import (
 	"github.com/arrangio/core/collision"
 	"github.com/arrangio/core/entity"
-	"github.com/arrangio/core/geometry"
 )
 
 // ZoneExclusionRule prevents objects matching `Target` from entering zones matching `Zone`.
@@ -41,33 +40,4 @@ func (r *ZoneExclusionRule) Evaluate(subject *entity.Entity, ctx *RuleContext) f
 		}
 	}
 	return violation
-}
-
-func (r *ZoneExclusionRule) ComputeForce(subject *entity.Entity, forceCtx *ForceContext) ForceAccum {
-	var accum ForceAccum
-	if !r.Target.Matches(subject) {
-		return accum
-	}
-
-	var subMin, subMax geometry.Point64
-	if forceCtx != nil && forceCtx.HasBounds {
-		subMin, subMax = forceCtx.SubjectMin, forceCtx.SubjectMax
-	} else {
-		subMin, subMax = subject.WorldBounds()
-	}
-
-	subFp := subject.AsFootprint()
-	for _, z := range forceCtx.Zones {
-		if !r.Zone.MatchesZone(z) || !collision.CheckCollision(&subFp, &z.Footprint) {
-			continue
-		}
-
-		zMin, zMax := z.WorldBounds()
-		dx, dy, dz := CalculateRepulsion(subMin, subMax, zMin, zMax, subject.GetID(), z.GetID(), false)
-		accum.DX += dx
-		accum.DY += dy
-		accum.DZ += dz
-		accum.Penalty += AbsI64(dx) + AbsI64(dy) + AbsI64(dz)
-	}
-	return accum
 }

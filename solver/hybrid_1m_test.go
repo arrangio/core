@@ -95,16 +95,6 @@ func TestHybrid1M(t *testing.T) {
 	t.Logf("Build (N=%d): %v | initScore: Hard=%.2f Soft=%.2f",
 		numObjects, tBuild, initScore.HardFloat(), initScore.SoftFloat())
 
-	fsCfg := DefaultForceSolverConfig()
-	fsCfg.MaxIterations = 100
-	fs := NewForceSolver(state, fsCfg)
-	defer func() { _ = fs.Close() }()
-	fsRes := fs.Solve()
-	afterFS := sd.CalculateTotalScore()
-	t.Logf("ForceSolver: %v | iters=%d stress=%d violators=%d | Hard=%.2f Soft=%.2f",
-		fsRes.Duration, fsRes.Iterations, fsRes.FinalStress, fsRes.ViolatorsCount,
-		afterFS.HardFloat(), afterFS.SoftFloat())
-
 	lsCfg := DefaultLocalSearchConfig()
 	lsCfg.Seed = 42
 	lsCfg.Mode = RelaxAdaptive
