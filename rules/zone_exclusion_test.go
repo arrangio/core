@@ -143,3 +143,14 @@ func TestZoneExclusionRule(t *testing.T) {
 		}
 	})
 }
+
+func TestZoneExclusionRuleUnaryAndNilZoneGrid(t *testing.T) {
+	e := entity.BuildTestEntity(entity.TestEntity{ID: 1})
+	ze := &rules.ZoneExclusionRule{Target: rules.Selector{MatchAny: true}, Zone: rules.Selector{MatchAny: true}}
+	if !ze.IsUnary() {
+		t.Fatal("ZoneExclusionRule.IsUnary() should be true")
+	}
+	if ze.Evaluate(e, &rules.RuleContext{}) != 0 {
+		t.Fatal("nil ZoneGrid should return 0")
+	}
+}

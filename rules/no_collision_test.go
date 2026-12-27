@@ -129,3 +129,16 @@ func TestNoCollisionRule(t *testing.T) {
 		}
 	})
 }
+
+func TestNoCollisionRuleMultiObstacle(t *testing.T) {
+	nc := &rules.NoCollisionRule{Target: rules.Selector{MatchAny: true}, Obstacle: rules.Selector{MatchAny: true}}
+	RunRuleTest(t, nc, RuleTestCase{
+		Name:    "multi-obstacle overlap sum",
+		Subject: entity.TestEntity{ID: 100, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 4, H: 4, D: 4},
+		Neighbors: []entity.TestEntity{
+			{ID: 101, Anchor: geometry.Point64{X: 2, Y: 0, Z: 0}, W: 4, H: 4, D: 4}, // depth 2
+			{ID: 102, Anchor: geometry.Point64{X: 0, Y: 1, Z: 0}, W: 4, H: 4, D: 4}, // depth 3
+		},
+		Expected: 5.0,
+	})
+}

@@ -164,3 +164,16 @@ func TestClearanceRule(t *testing.T) {
 		RunRuleTest(t, entry.rule, entry.tc)
 	}
 }
+
+func TestClearanceRuleValidate(t *testing.T) {
+	cl := &rules.ClearanceRule{Target: rules.Selector{MatchAny: true}, Obstacle: rules.Selector{MatchAny: true}, Padding: geometry.Point64{X: 1, Y: 3, Z: 2}}
+	if cl.MaxInfluenceRadius() != 3 {
+		t.Fatalf("ClearanceRule.MaxInfluenceRadius() = %d, want 3", cl.MaxInfluenceRadius())
+	}
+	if err := cl.Validate(); err != nil {
+		t.Fatalf("unexpected Validate error: %v", err)
+	}
+	if err := (&rules.ClearanceRule{Padding: geometry.Point64{Z: -1}}).Validate(); err == nil {
+		t.Fatal("expected ClearanceRule Validate error")
+	}
+}
