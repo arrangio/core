@@ -7,9 +7,11 @@ import (
 	"github.com/arrangio/core/zones"
 )
 
-// axis definitions for some rules
+// `Axis` identifies one coordinate axis used by spatial rules
+type Axis uint8
+
 const (
-	AxisX uint8 = iota
+	AxisX Axis = iota
 	AxisY
 	AxisZ
 )
@@ -21,8 +23,10 @@ type RuleContext struct {
 	ZoneQCtx   *grid.QueryContext[*zones.Zone]
 }
 
+// `Rule` evaluates one placed entity against the current scene context
+// callers such as `ScoreDirector` only invoke `Evaluate` on placed entities, so rules do not check `subject.State.Placed`
 type Rule interface {
-	// Evaluate returns a non-negative violation magnitude (0.0 means satisfied or not applicable).
+	// `Evaluate` returns a non-negative violation magnitude (0.0 means satisfied or not applicable)
 	Evaluate(subject *entity.Entity, ctx *RuleContext) float64
 }
 
@@ -36,7 +40,7 @@ type Validatable interface {
 	Validate() error
 }
 
-// returns the length of intersection of two segments
+// `CalculateAxisOverlap` returns the length of intersection of two segments
 func CalculateAxisOverlap(aMin, aMax, bMin, bMax int64) int64 {
 	overlapMin := max(aMin, bMin)
 	overlapMax := min(aMax, bMax)
