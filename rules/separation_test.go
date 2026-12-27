@@ -130,3 +130,21 @@ func TestSeparationRule(t *testing.T) {
 		RunRuleTest(t, entry.rule, entry.tc)
 	}
 }
+
+func TestSeparationRuleValidateAndZero(t *testing.T) {
+	sep := &rules.SeparationRule{Target: rules.Selector{MatchAny: true}, Obstacle: rules.Selector{MatchAny: true}, MinDistance: 5}
+	if sep.MaxInfluenceRadius() != 5 {
+		t.Fatalf("SeparationRule.MaxInfluenceRadius() = %d, want 5", sep.MaxInfluenceRadius())
+	}
+	RunRuleTest(t, &rules.SeparationRule{Target: rules.Selector{MatchAny: true}, MinDistance: 0}, RuleTestCase{
+		Name:     "MinDistance 0",
+		Subject:  entity.TestEntity{ID: 1},
+		Expected: 0.0,
+	})
+	if err := sep.Validate(); err != nil {
+		t.Fatalf("unexpected Validate error: %v", err)
+	}
+	if err := (&rules.SeparationRule{MinDistance: -1}).Validate(); err == nil {
+		t.Fatal("expected SeparationRule Validate error")
+	}
+}
