@@ -6,7 +6,8 @@ import (
 	"github.com/arrangio/core/zones"
 )
 
-// Selector filters entities by ID or tag
+// `Selector` filters entities or zones by ID, tag mask, or `MatchAny`
+// `TargetID == 0` means unset (valid entity and zone IDs start at 1)
 type Selector struct {
 	TargetID uint64
 	Mask     tags.Mask
@@ -40,7 +41,7 @@ func (s *Selector) MatchesZone(z *zones.Zone) bool {
 	return s.matches(z.ID, z.Tags)
 }
 
-// `ByID` builds a `Selector` matching a single entity ID
+// `ByID` builds a `Selector` matching a single entity or zone ID (`0` means unset)
 func ByID(id uint64) Selector {
 	return Selector{TargetID: id}
 }
