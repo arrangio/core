@@ -8,11 +8,10 @@ import (
 	"github.com/arrangio/core/geometry"
 )
 
-// Alignment rule helps to arrange objects in rows, ranks, etc...
-
+// `AlignmentRule` penalizes misalignment along `Axis` with the closest matching neighbor center inside `Radius`
 type AlignmentRule struct {
 	Target Selector
-	Axis   uint8
+	Axis   Axis
 	Radius int64 // define search radius for this rule
 }
 
@@ -32,66 +31,65 @@ func (r *AlignmentRule) MaxInfluenceRadius() int64 {
 }
 
 func (r *AlignmentRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float64 {
-	if !r.Target.Matches(subject) {
+	if r.Radius <= 0 || r.Axis > AxisZ || !r.Target.Matches(subject) {
 		return 0.0
 	}
 
-	anchor := subject.State.Anchor
-
-	searchMin := geometry.Point64{
-		X: anchor.X - r.Radius,
-		Y: anchor.Y - r.Radius,
-		Z: anchor.Z - r.Radius,
-	}
-
-	searchMax := geometry.Point64{
-		X: anchor.X + r.Radius,
-		Y: anchor.Y + r.Radius,
-		Z: anchor.Z + r.Radius,
-	}
-
-	neighbors := ctx.EntityGrid.QueryBuf(searchMin, searchMax, ctx.EntityQCtx)
-
-	var minDiff int64 = math.MaxInt64
-	var found bool
+	sMin, sMax := subject.WorldBounds()
+	center := geometry.BoundsCenter(sMin, sMax)
 
 	var sVal int64
 	switch r.Axis {
 	case AxisX:
-		sVal = anchor.X
+		sVal = center.X
 	case AxisY:
-		sVal = anchor.Y
+		sVal = center.Y
 	case AxisZ:
-		sVal = anchor.Z
-	default:
-		return 0.0
+		sVal = center.Z
 	}
 
+	searchMin := geometry.Point64{
+		X: center.X - r.Radius,
+		Y: center.Y - r.Radius,
+		Z: center.Z - r.Radius,
+	}
+	searchMax := geometry.Point64{
+		X: center.X + r.Radius,
+		Y: center.Y + r.Radius,
+		Z: center.Z + r.Radius,
+	}
+	neighbors := ctx.EntityGrid.QueryBuf(searchMin, searchMax, ctx.EntityQCtx)
+
+	uRad := uint64(r.Radius) // #nosec G115 -- checked r.Radius > 0 above
+	var minDiff uint64 = math.MaxUint64
+	var found bool
+
 	for _, neighbor := range neighbors {
-		// align only with objects within the `Radius` range and matching Selector
+		// align only with objects whose `BoundsCenter` sits within `Radius` on all 3 axes
 		if subject.ID == neighbor.ID || !r.Target.Matches(neighbor) {
+			continue
+		}
+
+		nMin, nMax := neighbor.WorldBounds()
+		nCenter := geometry.BoundsCenter(nMin, nMax)
+		if geometry.AbsDiff(center.X, nCenter.X) > uRad ||
+			geometry.AbsDiff(center.Y, nCenter.Y) > uRad ||
+			geometry.AbsDiff(center.Z, nCenter.Z) > uRad {
 			continue
 		}
 
 		var nVal int64
 		switch r.Axis {
 		case AxisX:
-			nVal = neighbor.State.Anchor.X
+			nVal = nCenter.X
 		case AxisY:
-			nVal = neighbor.State.Anchor.Y
+			nVal = nCenter.Y
 		case AxisZ:
-			nVal = neighbor.State.Anchor.Z
+			nVal = nCenter.Z
 		}
 
-		diff := sVal - nVal
-		if diff < 0 {
-			diff = -diff
-		}
-		if diff > r.Radius {
-			continue
-		}
-
-		if diff < minDiff {
+		diff := geometry.AbsDiff(sVal, nVal)
+		if !found || diff < minDiff {
 			minDiff = diff
 			found = true
 		}
