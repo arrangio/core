@@ -47,9 +47,12 @@ func (r DistanceRule) Validate() error {
 	if math.IsNaN(r.Bounds.MinDist) || math.IsInf(r.Bounds.MinDist, 0) || r.Bounds.MinDist < 0 {
 		return fmt.Errorf("distance MinDist %v must be finite and >= 0", r.Bounds.MinDist)
 	}
+	if math.IsNaN(r.Bounds.MaxDist) || math.IsInf(r.Bounds.MaxDist, 0) {
+		return fmt.Errorf("distance MaxDist %v must be finite", r.Bounds.MaxDist)
+	}
 	if r.Bounds.HasMax {
-		if math.IsNaN(r.Bounds.MaxDist) || math.IsInf(r.Bounds.MaxDist, 0) || r.Bounds.MaxDist < 0 {
-			return fmt.Errorf("distance MaxDist %v must be finite and >= 0", r.Bounds.MaxDist)
+		if r.Bounds.MaxDist < 0 {
+			return fmt.Errorf("distance MaxDist %v must be >= 0", r.Bounds.MaxDist)
 		}
 		if r.Bounds.MinDist > r.Bounds.MaxDist {
 			return fmt.Errorf("distance MinDist %v exceeds MaxDist %v", r.Bounds.MinDist, r.Bounds.MaxDist)
