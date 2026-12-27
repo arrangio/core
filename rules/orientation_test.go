@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/arrangio/core/entity"
@@ -116,5 +117,57 @@ func TestOrientationRule(t *testing.T) {
 
 	for _, entry := range tests {
 		RunRuleTest(t, entry.rule, entry.tc)
+	}
+}
+
+func TestOrientationRuleLargeVectorsAndValidate(t *testing.T) {
+	facings := &geometry.Facings{"front": {X: -1, Y: 0, Z: 0}}
+	def := entity.NewEntityDef(false, geometry.RotNone, nil, geometry.Box{W: 1, H: 1, D: 1}, facings)
+	e := entity.NewEntity(def, 1, tags.NewMask(), geometry.Point64{})
+
+	// `1 << 32` used to overflow int64 squared to 0 and falsely return violation 0.0
+	r1 := &rules.OrientationRule{
+		Target:       rules.Selector{MatchAny: true},
+		Marker:       "front",
+		TargetVector: geometry.Point64{X: 1 << 32, Y: 0, Z: 0},
+	}
+	if got := r1.Evaluate(e, nil); math.Abs(got-1.0) > 1e-9 {
+		t.Fatalf("large TargetVector (1<<32) got %v, want 1.0", got)
+	}
+
+	// `3_100_000_000` squared used to become negative int64 -> NaN
+	r2 := &rules.OrientationRule{
+		Target:       rules.Selector{MatchAny: true},
+		Marker:       "front",
+		TargetVector: geometry.Point64{X: 3_100_000_000, Y: 0, Z: 0},
+	}
+	if got := r2.Evaluate(e, nil); math.IsNaN(got) || math.Abs(got-1.0) > 1e-9 {
+		t.Fatalf("large TargetVector (3.1e9) got %v, want 1.0", got)
+	}
+
+	// 3D diagonal vector check so all components contribute
+	diagFacings := &geometry.Facings{"front": {X: 1, Y: 1, Z: 1}}
+	diagDef := entity.NewEntityDef(false, geometry.RotNone, nil, geometry.Box{W: 1, H: 1, D: 1}, diagFacings)
+	diagEnt := entity.NewEntity(diagDef, 2, tags.NewMask(), geometry.Point64{})
+	rDiag := &rules.OrientationRule{
+		Target:       rules.Selector{MatchAny: true},
+		Marker:       "front",
+		TargetVector: geometry.Point64{X: 1, Y: 1, Z: 1},
+	}
+	if got := rDiag.Evaluate(diagEnt, nil); math.Abs(got) > 1e-9 {
+		t.Fatalf("3D diagonal perfect match got %v, want 0.0", got)
+	}
+
+	if err := r1.Validate(); err != nil {
+		t.Fatalf("unexpected Validate error: %v", err)
+	}
+	if err := (&rules.OrientationRule{Marker: "", TargetVector: geometry.Point64{X: 1}}).Validate(); err == nil {
+		t.Fatal("expected Validate error for empty marker")
+	}
+	if err := (&rules.OrientationRule{Marker: "front", TargetVector: geometry.Point64{}}).Validate(); err == nil {
+		t.Fatal("expected Validate error for zero TargetVector")
+	}
+	if !r1.IsUnary() {
+		t.Fatal("OrientationRule.IsUnary() should be true")
 	}
 }

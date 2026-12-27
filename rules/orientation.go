@@ -32,27 +32,23 @@ func (r *OrientationRule) scoreFacing(worldFacing geometry.Point64) float64 {
 	// dot_product = |a| * |b| * cos_theta
 	// cos_theta = dot_product / (|a| * |b|)
 
-	// dot product of `worldFacing` and `TargetVector` vectors
-	dot := float64(worldFacing.X*r.TargetVector.X +
-		worldFacing.Y*r.TargetVector.Y +
-		worldFacing.Z*r.TargetVector.Z)
+	// convert components to `float64` before squaring or multiplying to avoid `int64` overflow
+	fx, fy, fz := float64(worldFacing.X), float64(worldFacing.Y), float64(worldFacing.Z)
+	tx, ty, tz := float64(r.TargetVector.X), float64(r.TargetVector.Y), float64(r.TargetVector.Z)
 
-	// lengths of `worldFacing` and `TargetVector` vectors
-	lenFacing := math.Sqrt(float64(worldFacing.X*worldFacing.X + worldFacing.Y*worldFacing.Y + worldFacing.Z*worldFacing.Z))
-	lenTarget := math.Sqrt(float64(r.TargetVector.X*r.TargetVector.X + r.TargetVector.Y*r.TargetVector.Y + r.TargetVector.Z*r.TargetVector.Z))
-
+	lenFacing := math.Sqrt(fx*fx + fy*fy + fz*fz)
+	lenTarget := math.Sqrt(tx*tx + ty*ty + tz*tz)
 	if lenFacing == 0 || lenTarget == 0 {
 		return 1.0
 	}
 
 	// angle between vectors `worldFacing` and `TargetSelector`
-	cosTheta := dot / (lenFacing * lenTarget)
-
+	cosTheta := (fx*tx + fy*ty + fz*tz) / (lenFacing * lenTarget)
 	if math.IsNaN(cosTheta) {
 		return 0.0
 	}
 
-	// protection from float64 inaccuracy
+	// clamp to `[-1, 1]` against floating-point rounding
 	if cosTheta > 1.0 {
 		cosTheta = 1.0
 	} else if cosTheta < -1.0 {
