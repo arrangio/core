@@ -2,20 +2,16 @@ package rules
 
 import (
 	"fmt"
-	"math"
 
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 )
 
-// calculate attraction/distance scores to the closest object matching `Selector`
-// scaled from 0.0 to 1.0
-
+// `ProximityRule` returns Euclidean distance between `BoundsCenter` points of `subject` and the closest matching neighbor, capped at `MaxDist`
 type ProximityRule struct {
-	Target         Selector
-	To             Selector
-	MaxDist        int64 // define rule's search scope and normalization factor
-	RequireClosest bool
+	Target  Selector
+	To      Selector
+	MaxDist int64 // define rule's search scope and fallback penalty
 }
 
 // `Validate` checks that `MaxDist` is non-negative
@@ -34,44 +30,34 @@ func (r *ProximityRule) Evaluate(subject *entity.Entity, ctx *RuleContext) float
 	if r.MaxDist <= 0 || !r.Target.Matches(subject) {
 		return 0.0
 	}
-	anchor := subject.State.Anchor
+
+	sMin, sMax := subject.WorldBounds()
+	center := geometry.BoundsCenter(sMin, sMax)
 
 	searchMin := geometry.Point64{
-		X: anchor.X - r.MaxDist,
-		Y: anchor.Y - r.MaxDist,
-		Z: anchor.Z - r.MaxDist,
+		X: center.X - r.MaxDist,
+		Y: center.Y - r.MaxDist,
+		Z: center.Z - r.MaxDist,
 	}
 	searchMax := geometry.Point64{
-		X: anchor.X + r.MaxDist,
-		Y: anchor.Y + r.MaxDist,
-		Z: anchor.Z + r.MaxDist,
+		X: center.X + r.MaxDist,
+		Y: center.Y + r.MaxDist,
+		Z: center.Z + r.MaxDist,
 	}
-
 	neighbors := ctx.EntityGrid.QueryBuf(searchMin, searchMax, ctx.EntityQCtx)
 
-	maxDistF := float64(r.MaxDist)
-	minDist := maxDistF
-	found := false
-
+	minDist := float64(r.MaxDist)
 	for _, neighbor := range neighbors {
 		if subject.ID == neighbor.ID || !r.To.Matches(neighbor) {
 			continue
 		}
 
-		nAnchor := neighbor.State.Anchor
-		dx := float64(anchor.X - nAnchor.X)
-		dy := float64(anchor.Y - nAnchor.Y)
-		dz := float64(anchor.Z - nAnchor.Z)
-
-		d := math.Sqrt(dx*dx + dy*dy + dz*dz)
+		nMin, nMax := neighbor.WorldBounds()
+		nCenter := geometry.BoundsCenter(nMin, nMax)
+		d := (geometry.L2Metric{}).Distance(center, nCenter)
 		if d < minDist {
 			minDist = d
-			found = true
 		}
-	}
-
-	if !found {
-		return maxDistF
 	}
 
 	return minDist
