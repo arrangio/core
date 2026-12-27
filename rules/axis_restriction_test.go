@@ -207,3 +207,25 @@ func TestAxisRestrictionRule(t *testing.T) {
 		RunRuleTest(t, entry.rule, entry.tc)
 	}
 }
+
+func TestAxisRestrictionRuleValidateAndInvalidOp(t *testing.T) {
+	e := entity.BuildTestEntity(entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 10}})
+	badOp := &rules.AxisRestrictionRule{Axis: rules.AxisX, Op: rules.Operator(99), Ref: 0, Target: rules.Selector{MatchAny: true}}
+	if got := badOp.Evaluate(e, nil); got != 0.0 {
+		t.Fatalf("invalid Op got %g, want 0.0", got)
+	}
+
+	r := &rules.AxisRestrictionRule{Axis: rules.AxisZ, Op: rules.OpGe, Ref: 0, Target: rules.Selector{MatchAny: true}}
+	if !r.IsUnary() {
+		t.Fatal("AxisRestrictionRule.IsUnary() should be true")
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("unexpected Validate error: %v", err)
+	}
+	if err := (&rules.AxisRestrictionRule{Axis: 5, Op: rules.OpEq}).Validate(); err == nil {
+		t.Fatal("expected Validate error for invalid axis")
+	}
+	if err := (&rules.AxisRestrictionRule{Axis: rules.AxisX, Op: 9}).Validate(); err == nil {
+		t.Fatal("expected Validate error for invalid op")
+	}
+}

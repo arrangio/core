@@ -19,7 +19,7 @@ const (
 )
 
 type AxisRestrictionRule struct {
-	Axis   uint8    // target axis value ('X', 'Y', 'Z')
+	Axis   Axis     // target axis value (`AxisX`, `AxisY`, `AxisZ`)
 	Op     Operator // comparison operator
 	Ref    int64    // reference value to compare against
 	Target Selector
@@ -69,6 +69,8 @@ func (r *AxisRestrictionRule) Evaluate(subject *entity.Entity, ctx *RuleContext)
 		matched = val > r.Ref
 	case OpGe:
 		matched = val >= r.Ref
+	default:
+		return 0.0
 	}
 
 	if matched {
@@ -86,13 +88,15 @@ func (r *AxisRestrictionRule) Evaluate(subject *entity.Entity, ctx *RuleContext)
 	case OpNot:
 		return 1.0
 	case OpLt:
-		diff = val - (r.Ref - 1)
+		diff = val - r.Ref + 1
 	case OpLe:
 		diff = val - r.Ref
 	case OpGt:
-		diff = (r.Ref + 1) - val
+		diff = r.Ref - val + 1
 	case OpGe:
 		diff = r.Ref - val
+	default:
+		return 0.0
 	}
 
 	if diff <= 0 {
