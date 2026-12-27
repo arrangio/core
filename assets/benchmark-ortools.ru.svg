@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="380" viewBox="0 0 760 380" role="img" aria-label="Время до достижения того же качества (L1)">
+<rect x="0.5" y="0.5" width="759" height="379" rx="4" fill="#ffffff" stroke="#dce2ec" stroke-width="1"/>
+<text x="28" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'IBM Plex Sans', sans-serif" font-size="15.5" font-weight="600" fill="#1b2028">Время до достижения того же качества (L1)</text>
+<text x="28" y="53" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'IBM Plex Sans', sans-serif" font-size="11.5" fill="#57606a">2D-прямоугольники без пересечений + попарные L1-связи (лог. шкала, меньше = быстрее)</text>
+<rect x="28" y="68" width="10" height="10" rx="1.5" fill="#ff8018"/>
+<text x="44" y="77" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="11" fill="#1b2028">arrangio/core (1 поток)</text>
+<rect x="224" y="68" width="10" height="10" rx="1.5" fill="#b8c2cf"/>
+<text x="240" y="77" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="11" fill="#57606a">OR-Tools CP-SAT 9.15.6755 (штатный, 12 потоков)</text>
+<text x="732" y="102" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'IBM Plex Sans', sans-serif" font-size="10.5" fill="#6e7781">Ускорение</text>
+<line x1="96.0" y1="110" x2="96.0" y2="320" stroke="#eaedf2" stroke-width="1"/>
+<text x="96.0" y="336" text-anchor="middle" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#6e7781">1 мс</text>
+<line x1="221.1" y1="110" x2="221.1" y2="320" stroke="#eaedf2" stroke-width="1"/>
+<text x="221.1" y="336" text-anchor="middle" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#6e7781">10 мс</text>
+<line x1="346.2" y1="110" x2="346.2" y2="320" stroke="#eaedf2" stroke-width="1"/>
+<text x="346.2" y="336" text-anchor="middle" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#6e7781">100 мс</text>
+<line x1="471.2" y1="110" x2="471.2" y2="320" stroke="#eaedf2" stroke-width="1"/>
+<text x="471.2" y="336" text-anchor="middle" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#6e7781">1 с</text>
+<line x1="618.3" y1="110" x2="618.3" y2="320" stroke="#cbd4df" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="618.3" y="336" text-anchor="middle" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10" fill="#57606a">15 с</text>
+<line x1="96" y1="320" x2="656.0" y2="320" stroke="#dce2ec" stroke-width="1"/>
+<text x="84" y="140" text-anchor="end" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" fill="#1b2028">N = 16</text>
+<rect x="96" y="122" width="150.5" height="14" rx="2" fill="#ff8018"/>
+<text x="253.5" y="133" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#1b2028">16.0 мс</text>
+<rect x="96" y="139" width="331.3" height="14" rx="2" fill="#b8c2cf"/>
+<text x="434.3" y="149.5" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10.5" fill="#57606a">446 мс</text>
+<text x="732" y="140" text-anchor="end" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" fill="#c95800">28×</text>
+<text x="84" y="192" text-anchor="end" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" fill="#1b2028">N = 32</text>
+<rect x="96" y="174" width="189.9" height="14" rx="2" fill="#ff8018"/>
+<text x="292.9" y="185" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#1b2028">33.0 мс</text>
+<rect x="96" y="191" width="421.1" height="14" rx="2" fill="#b8c2cf"/>
+<text x="524.1" y="201.5" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10.5" fill="#57606a">2.33 с</text>
+<text x="732" y="192" text-anchor="end" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" fill="#c95800">71×</text>
+<text x="84" y="244" text-anchor="end" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" fill="#1b2028">N = 64</text>
+<rect x="96" y="226" width="241.5" height="14" rx="2" fill="#ff8018"/>
+<text x="344.5" y="237" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#1b2028">85.2 мс</text>
+<rect x="96" y="243" width="466.0" height="14" rx="2" fill="#b8c2cf"/>
+<text x="569.0" y="253.5" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10.5" fill="#57606a">5.31 с</text>
+<text x="732" y="244" text-anchor="end" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" fill="#c95800">62×</text>
+<text x="84" y="296" text-anchor="end" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" fill="#1b2028">N = 128</text>
+<rect x="96" y="278" width="278.8" height="14" rx="2" fill="#ff8018"/>
+<text x="381.8" y="289" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#1b2028">169 мс</text>
+<rect x="96" y="295" width="521.5" height="14" rx="2" fill="#b8c2cf"/>
+<text x="624.5" y="305.5" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="10.5" fill="#57606a">14.77 с</text>
+<text x="732" y="296" text-anchor="end" font-family="'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" fill="#c95800">87×</text>
+<line x1="28" y1="348" x2="732" y2="348" stroke="#eaedf2" stroke-width="1"/>
+<text x="28" y="367" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'IBM Plex Sans', sans-serif" font-size="10.5" fill="#6e7781">AMD Ryzen 5 5500 · Go 1.26.8 (1 поток) vs OR-Tools 9.15.6755 (штатный, 12 потоков) · лимит 15 с</text>
+</svg>
