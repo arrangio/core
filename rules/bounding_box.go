@@ -7,13 +7,16 @@ import (
 	"github.com/arrangio/core/geometry"
 )
 
+// `BBoxAxisMask` selects which axes contribute to a `BoundingBoxRule`
+type BBoxAxisMask uint8
+
 // axis bits for `BoundingBoxRule.Axes`
 const (
-	BBoxAxisX uint8 = 1 << 0
-	BBoxAxisY uint8 = 1 << 1
-	BBoxAxisZ uint8 = 1 << 2
-	BBoxAxesXY      = BBoxAxisX | BBoxAxisY
-	BBoxAxesXYZ     = BBoxAxisX | BBoxAxisY | BBoxAxisZ
+	BBoxAxisX   BBoxAxisMask = 1 << 0
+	BBoxAxisY   BBoxAxisMask = 1 << 1
+	BBoxAxisZ   BBoxAxisMask = 1 << 2
+	BBoxAxesXY               = BBoxAxisX | BBoxAxisY
+	BBoxAxesXYZ              = BBoxAxisX | BBoxAxisY | BBoxAxisZ
 )
 
 // `BBoxMode` picks how axis sizes (`max - min`) turn into one number
@@ -35,8 +38,8 @@ type BBoxEvaluator interface {
 // it shrinks that box as much as possible, or penalizes it when it grows past `MaxLimit`
 type BoundingBoxRule struct {
 	Target      Selector
-	Axes        uint8    // bitmask of `BBoxAxisX`, `BBoxAxisY`, `BBoxAxisZ`; defaults to `BBoxAxesXYZ` when 0
-	Mode        BBoxMode // defaults to `BBoxSumSpans` when `Eval` is nil
+	Axes        BBoxAxisMask // bitmask of `BBoxAxisX`, `BBoxAxisY`, `BBoxAxisZ`; defaults to `BBoxAxesXYZ` when 0
+	Mode        BBoxMode     // defaults to `BBoxSumSpans` when `Eval` is nil
 	Eval        BBoxEvaluator
 	MaxLimit    float64
 	HasMaxLimit bool
@@ -44,8 +47,11 @@ type BoundingBoxRule struct {
 	Weight      float64 // defaults to 1.0 when 0
 }
 
-// `Validate` checks `Mode`, `MaxLimit`, and `Weight`
+// `Validate` checks `Axes`, `Mode`, `MaxLimit`, and `Weight`
 func (r BoundingBoxRule) Validate() error {
+	if r.Axes&^BBoxAxesXYZ != 0 {
+		return fmt.Errorf("bounding box Axes 0x%x has invalid bits", r.Axes)
+	}
 	if r.Mode > BBoxVolume {
 		return fmt.Errorf("invalid bounding box mode %d", r.Mode)
 	}
@@ -67,18 +73,18 @@ func (r BoundingBoxRule) EffectiveWeight() float64 {
 }
 
 // `NormalizedAxes` returns the active axis bitmask with defaults applied for `0`, `BBoxAreaXY`, and `BBoxVolume`
-func (r BoundingBoxRule) NormalizedAxes() uint8 {
+func (r BoundingBoxRule) NormalizedAxes() BBoxAxisMask {
 	axes := r.Axes & BBoxAxesXYZ
-	if axes == 0 {
-		axes = BBoxAxesXYZ
-	}
 	if r.Eval == nil {
 		switch r.Mode {
 		case BBoxAreaXY:
-			axes |= BBoxAxesXY
+			return BBoxAxesXY
 		case BBoxVolume:
-			axes = BBoxAxesXYZ
+			return BBoxAxesXYZ
 		}
+	}
+	if axes == 0 {
+		return BBoxAxesXYZ
 	}
 	return axes
 }
@@ -91,13 +97,13 @@ func (r BoundingBoxRule) EvaluateBox(minPt, maxPt geometry.Point64) float64 {
 	} else {
 		axes := r.NormalizedAxes()
 		var spans [3]int64
-		if (axes & BBoxAxisX) != 0 {
+		if (axes&BBoxAxisX) != 0 && maxPt.X > minPt.X {
 			spans[0] = maxPt.X - minPt.X
 		}
-		if (axes & BBoxAxisY) != 0 {
+		if (axes&BBoxAxisY) != 0 && maxPt.Y > minPt.Y {
 			spans[1] = maxPt.Y - minPt.Y
 		}
-		if (axes & BBoxAxisZ) != 0 {
+		if (axes&BBoxAxisZ) != 0 && maxPt.Z > minPt.Z {
 			spans[2] = maxPt.Z - minPt.Z
 		}
 
