@@ -253,6 +253,9 @@ func normalizeLocalSearchConfig(cfg LocalSearchConfig) LocalSearchConfig {
 	if cfg.Seed == 0 {
 		cfg.Seed = def.Seed
 	}
+	if cfg.TimeBudget < 0 {
+		cfg.TimeBudget = 0
+	}
 	if cfg.TimeBudget == 0 && cfg.MaxIterations <= 0 {
 		cfg.MaxIterations = def.MaxIterations
 	}
@@ -319,13 +322,24 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 
 	currentScore := ls.sd.CalculateTotalScore()
 	bestOverallScore := currentScore
-	ls.bestOverall.commit()
-
 	hasFeasible := currentScore.IsFeasible()
 	var bestFeasibleScore director.Score
 	var timeToFirstFeasible time.Duration
 	if hasFeasible {
 		bestFeasibleScore = currentScore
+	}
+	if n == 0 {
+		return LocalSearchResult{
+			FinalScore:        currentScore,
+			BestFeasibleScore: bestFeasibleScore,
+			HasFeasible:       hasFeasible,
+			Duration:          time.Since(start),
+			FinalLambda:       ls.initialLambda(),
+		}
+	}
+
+	ls.bestOverall.commit()
+	if hasFeasible {
 		ls.bestFeas.commit()
 	} else {
 		ls.rebuildActive()

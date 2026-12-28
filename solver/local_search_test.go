@@ -388,3 +388,19 @@ func TestLocalSearchRelationalActiveSet(t *testing.T) {
 		t.Fatalf("expected both entities in active set, got %v", ls.active.items)
 	}
 }
+
+func TestLocalSearchBudgetAndEmpty(t *testing.T) {
+	cfg := DefaultLocalSearchConfig()
+	cfg.TimeBudget = -time.Second
+	cfg.MaxIterations = 0
+	norm := normalizeLocalSearchConfig(cfg)
+	if norm.TimeBudget != 0 || norm.MaxIterations <= 0 {
+		t.Fatalf("expected finite budget, got TimeBudget=%v MaxIterations=%d", norm.TimeBudget, norm.MaxIterations)
+	}
+
+	empty := director.NewState(nil, nil, nil, nil)
+	res := NewLocalSearchSolver(director.NewScoreDirector(empty), cfg).Solve()
+	if res.Iterations != 0 || !res.HasFeasible {
+		t.Fatalf("expected immediate empty result, got %+v", res)
+	}
+}
