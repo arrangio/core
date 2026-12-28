@@ -200,6 +200,11 @@ func applyPose(e *entity.Entity, g *grid.Grid[*entity.Entity], oldPose, newPose 
 		g.Remove(e)
 	}
 
+	var oldMin, oldMax geometry.Point64
+	if oldPose.Placed && newPose.Placed {
+		oldMin, oldMax = e.WorldBounds()
+	}
+
 	e.State.Anchor = geometry.Point64{X: newPose.X, Y: newPose.Y, Z: newPose.Z}
 	e.State.Placed = newPose.Placed
 	if newPose.Rot != oldPose.Rot {
@@ -208,8 +213,7 @@ func applyPose(e *entity.Entity, g *grid.Grid[*entity.Entity], oldPose, newPose 
 
 	switch {
 	case oldPose.Placed && newPose.Placed:
-		oldMin, oldMax := e.BoundsAt(geometry.Point64{X: oldPose.X, Y: oldPose.Y, Z: oldPose.Z}, oldPose.Rot)
-		newMin, newMax := e.BoundsAt(geometry.Point64{X: newPose.X, Y: newPose.Y, Z: newPose.Z}, newPose.Rot)
+		newMin, newMax := e.WorldBounds()
 		g.Move(e, oldMin, oldMax, newMin, newMax)
 	case !oldPose.Placed && newPose.Placed:
 		g.Insert(e)

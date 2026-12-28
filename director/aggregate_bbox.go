@@ -126,10 +126,10 @@ func (b *BoundingBoxIndex) BeforeEdit(entityIdx int, _ *entity.Entity, pose Pose
 
 // `AfterEdit` adds new bounds and widens axis edges if needed
 func (b *BoundingBoxIndex) AfterEdit(entityIdx int, e *entity.Entity, pose Pose) {
-	if !pose.Placed || entityIdx < 0 || entityIdx >= len(b.matched) || !b.matched[entityIdx] {
+	if !pose.Placed || entityIdx < 0 || entityIdx >= len(b.matched) || !b.matched[entityIdx] || b.entPlaced[entityIdx] {
 		return
 	}
-	bMin, bMax := e.BoundsAt(geometry.Point64{X: pose.X, Y: pose.Y, Z: pose.Z}, pose.Rot)
+	bMin, bMax := e.WorldBounds()
 	wasEmpty := b.placedCount == 0
 	b.placedCount++
 	b.entPlaced[entityIdx] = true

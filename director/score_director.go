@@ -60,6 +60,9 @@ func (sd *ScoreDirector) CalculateTotalScore() Score {
 
 // `ApplyMove` atomically applies all edits in `m` and returns the exact score delta
 func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
+	if m.Count == 0 {
+		return Score{}
+	}
 	edits := m.Edits[:m.Count]
 	hasLocal := len(sd.State.LocalSpatialRules) > 0
 	hasRel := sd.State.Relational != nil && len(sd.State.Relational.Terms) > 0
@@ -95,11 +98,15 @@ func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 			e := sd.State.Entities[ed.Entity]
 			sd.addAffectedEntity(e)
 			if ed.Before.Placed {
-				oldMin, oldMax := e.BoundsAt(geometry.Point64{X: ed.Before.X, Y: ed.Before.Y, Z: ed.Before.Z}, ed.Before.Rot)
+				oldMin, oldMax := e.WorldBounds()
 				sd.addNeighborsInBox(oldMin, oldMax)
 			}
 			if ed.After.Placed {
-				newMin, newMax := e.BoundsAt(geometry.Point64{X: ed.After.X, Y: ed.After.Y, Z: ed.After.Z}, ed.After.Rot)
+				afterRot := ed.After.Rot
+				if e.Def != nil && !e.Def.RotationMask.Allows(afterRot) {
+					afterRot = e.GetRotation()
+				}
+				newMin, newMax := e.BoundsAt(geometry.Point64{X: ed.After.X, Y: ed.After.Y, Z: ed.After.Z}, afterRot)
 				sd.addNeighborsInBox(newMin, newMax)
 			}
 		}
@@ -134,6 +141,9 @@ func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 
 // `RevertMove` restores all entities touched by `m` back to their `Before` poses
 func (sd *ScoreDirector) RevertMove(m MoveOp) {
+	if m.Count == 0 {
+		return
+	}
 	sd.applyEdits(m.Edits[:m.Count], true)
 }
 
