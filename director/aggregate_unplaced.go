@@ -7,10 +7,10 @@ import (
 
 // `UnplacedPenaltyIndex` counts how many matched entities are currently unplaced
 type UnplacedPenaltyIndex struct {
-	rule      rules.UnplacedPenaltyRule
-	unitScore Score
-	matched   []bool
-	unplaced  int64
+	rule        rules.UnplacedPenaltyRule
+	unitPenalty float64
+	matched     []bool
+	unplaced    int64
 }
 
 // `NewUnplacedPenaltyIndex` checks `rule` and creates an `UnplacedPenaltyIndex`
@@ -19,8 +19,8 @@ func NewUnplacedPenaltyIndex(rule rules.UnplacedPenaltyRule) (*UnplacedPenaltyIn
 		return nil, err
 	}
 	return &UnplacedPenaltyIndex{
-		rule:      rule,
-		unitScore: scoreViolation(rule.EffectivePenalty(), rule.IsHard, rule.EffectiveWeight()),
+		rule:        rule,
+		unitPenalty: rule.EffectivePenalty() * rule.EffectiveWeight(),
 	}, nil
 }
 
@@ -55,31 +55,18 @@ func (u *UnplacedPenaltyIndex) AfterEdit(entityIdx int, _ *entity.Entity, pose P
 	}
 }
 
-// `EvaluateScore` returns `unplaced * unitScore` in `O(1)`
+// `EvaluateScore` returns the total unplaced penalty in `O(1)`
 func (u *UnplacedPenaltyIndex) EvaluateScore() Score {
 	if u.unplaced <= 0 {
 		return Score{}
 	}
-	return Score{
-		Hard: satMulScore(u.unitScore.Hard, u.unplaced),
-		Soft: satMulScore(u.unitScore.Soft, u.unplaced),
-	}
+	return scoreViolation(float64(u.unplaced)*u.unitPenalty, u.rule.IsHard, 1.0)
 }
 
 // `Clone` returns an empty copy with the same settings
 func (u *UnplacedPenaltyIndex) Clone() StatefulIndex {
 	return &UnplacedPenaltyIndex{
-		rule:      u.rule,
-		unitScore: u.unitScore,
+		rule:        u.rule,
+		unitPenalty: u.unitPenalty,
 	}
-}
-
-func satMulScore(unit, count int64) int64 {
-	if unit <= 0 || count <= 0 {
-		return 0
-	}
-	if unit > maxSafeScore/count {
-		return maxSafeScore
-	}
-	return unit * count
 }

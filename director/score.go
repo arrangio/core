@@ -9,7 +9,7 @@ import (
 // `ScoreScale` is a fixed-point multiplier with 4 decimal places of precision
 const ScoreScale int64 = 10_000
 
-const maxSafeScore = math.MaxInt64 / 2
+const maxSafeScore = math.MaxInt64 / 1024
 
 // `Score` stores hard and soft constraint violations in fixed-point `ScoreScale` units
 type Score struct {
@@ -71,7 +71,7 @@ func scaleToInt64(v float64) int64 {
 }
 
 func sanitizeWeight(w float64) float64 {
-	if w < 0 || math.IsNaN(w) {
+	if w < 0 || math.IsNaN(w) || math.IsInf(w, 0) {
 		return 0
 	}
 	return w

@@ -65,10 +65,10 @@ func (r *zoneLoadReducer) Evaluate(_ *zones.Zone, bucket *zoneLoadBucket) Score 
 
 	prop := bucket.propSum
 	if r.rule.HasMinProp && prop < r.minPropScaled {
-		total = total.Add(scoreViolation(float64(r.minPropScaled-prop)/float64(ScoreScale), r.rule.IsHard, r.weight))
+		total = total.Add(scoreViolation((float64(r.minPropScaled)-float64(prop))/float64(ScoreScale), r.rule.IsHard, r.weight))
 	}
 	if r.rule.HasMaxProp && prop > r.maxPropScaled {
-		total = total.Add(scoreViolation(float64(prop-r.maxPropScaled)/float64(ScoreScale), r.rule.IsHard, r.weight))
+		total = total.Add(scoreViolation((float64(prop)-float64(r.maxPropScaled))/float64(ScoreScale), r.rule.IsHard, r.weight))
 	}
 
 	if cnt > 0 && (r.activeUnit.Hard != 0 || r.activeUnit.Soft != 0) {

@@ -75,7 +75,8 @@ func (za *ZoneAggregateIndex[T]) Reset(entities []*entity.Entity) {
 		if !ok || !e.State.Placed {
 			continue
 		}
-		pt := e.State.Anchor
+		bMin, bMax := e.WorldBounds()
+		pt := geometry.BoundsCenter(bMin, bMax)
 		for z := range za.zones {
 			if containsPoint(za.zones[z].min, za.zones[z].max, pt) {
 				za.reducer.Add(&za.buckets[z], e)
@@ -117,7 +118,8 @@ func (za *ZoneAggregateIndex[T]) applyZoneDelta(entityIdx int, e *entity.Entity,
 	if !pose.Placed || entityIdx < 0 || entityIdx >= len(za.matched) || !za.matched[entityIdx] {
 		return
 	}
-	pt := geometry.Point64{X: pose.X, Y: pose.Y, Z: pose.Z}
+	bMin, bMax := e.WorldBounds()
+	pt := geometry.BoundsCenter(bMin, bMax)
 	for z := range za.zones {
 		if !containsPoint(za.zones[z].min, za.zones[z].max, pt) {
 			continue
