@@ -481,7 +481,7 @@ func cellShiftForSize(cellSize int64, entities []*entity.Entity) (uint8, error) 
 	if cellSize == 0 {
 		return autoCellShift(entities), nil
 	}
-	shift := bits.Len64(uint64(cellSize - 1))
+	shift := bits.Len64(uint64(cellSize - 1)) // #nosec G115 -- cellSize > 0 checked above
 	if shift > 30 {
 		return 0, fmt.Errorf("cell size %d is too large", cellSize)
 	}
