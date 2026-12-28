@@ -66,6 +66,9 @@ func (sg *SlotGroup) FreeCount() int {
 
 // `Occupy` assigns `entityIdx` to `slot` and removes `slot` from `FreeSlots` in O(1)
 func (sg *SlotGroup) Occupy(slot int32, entityIdx int32) {
+	if !sg.IsFree(slot) || entityIdx < 0 {
+		return
+	}
 	pos := sg.freePos[slot]
 	if pos >= 0 {
 		lastIdx := len(sg.FreeSlots) - 1
@@ -80,7 +83,7 @@ func (sg *SlotGroup) Occupy(slot int32, entityIdx int32) {
 
 // `Release` marks `slot` as free and appends it back to `FreeSlots` in O(1)
 func (sg *SlotGroup) Release(slot int32) {
-	if sg.Occupants[slot] == -1 {
+	if slot < 0 || int(slot) >= len(sg.Occupants) || sg.Occupants[slot] == -1 {
 		return
 	}
 	sg.Occupants[slot] = -1

@@ -191,14 +191,56 @@ func (s *State) PoseOf(entityIdx int) Pose {
 	return p
 }
 
-// `SetEntityPlacement` initializes slot and placed flags for `entityIdx` and syncs `SlotGroup`
+// `SetEntityPlacement` updates slot and placed flags for `entityIdx` and syncs `SlotGroup`, `EntityGrid`, and `Aggregates`
 func (s *State) SetEntityPlacement(entityIdx int, slot int32, placed bool) {
-	s.Entities[entityIdx].State.Placed = placed
+	if entityIdx < 0 || entityIdx >= len(s.Entities) {
+		return
+	}
+	e := s.Entities[entityIdx]
+	isSlotDom := entityIdx < len(s.Domains) &&
+		s.Domains[entityIdx].Kind == DomainSlots &&
+		int(s.Domains[entityIdx].SlotGroup) < len(s.SlotGroups)
+
+	wasPlaced := e.State.Placed
+	oldMin, oldMax := e.WorldBounds()
+	oldSlot := s.SlotOf(entityIdx)
+
+	if isSlotDom && wasPlaced && oldSlot != NoSlot {
+		s.SlotGroups[s.Domains[entityIdx].SlotGroup].Release(oldSlot)
+	}
+	if !placed {
+		slot = NoSlot
+	}
+
+	e.State.Placed = placed
+	if placed && slot != NoSlot && isSlotDom {
+		sg := s.SlotGroups[s.Domains[entityIdx].SlotGroup]
+		if slot >= 0 && int(slot) < len(sg.Slots) && sg.IsFree(slot) {
+			e.State.Anchor = sg.Slots[slot].Anchor
+			sg.Occupy(slot, int32(entityIdx)) // #nosec G115 -- entity count fits in int32
+		} else {
+			slot = NoSlot
+		}
+	}
 	if len(s.entitySlots) == len(s.Entities) {
 		s.entitySlots[entityIdx] = slot
 	}
-	if placed && slot != NoSlot && entityIdx < len(s.Domains) && s.Domains[entityIdx].Kind == DomainSlots {
-		sg := s.SlotGroups[s.Domains[entityIdx].SlotGroup]
-		sg.Occupy(slot, int32(entityIdx)) // #nosec G115 -- entity count fits in int32
+
+	if s.EntityGrid != nil {
+		switch {
+		case wasPlaced && !placed:
+			s.EntityGrid.Remove(e)
+		case !wasPlaced && placed:
+			s.EntityGrid.Insert(e)
+		case wasPlaced && placed:
+			newMin, newMax := e.WorldBounds()
+			if oldMin != newMin || oldMax != newMax {
+				s.EntityGrid.Move(e, oldMin, oldMax, newMin, newMax)
+			}
+		}
+	}
+
+	for _, idx := range s.Aggregates {
+		idx.Reset(s.Entities)
 	}
 }
