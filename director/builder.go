@@ -479,7 +479,7 @@ func cellShiftForSize(cellSize int64, entities []*entity.Entity) (uint8, error) 
 		return 0, fmt.Errorf("cell size %d cannot be negative", cellSize)
 	}
 	if cellSize == 0 {
-		cellSize = autoCellSize(entities)
+		return autoCellShift(entities), nil
 	}
 	shift := bits.Len64(uint64(cellSize - 1))
 	if shift > 30 {
@@ -488,9 +488,10 @@ func cellShiftForSize(cellSize int64, entities []*entity.Entity) (uint8, error) 
 	return uint8(shift), nil // #nosec G115 -- bounded <= 30 above
 }
 
-func autoCellSize(entities []*entity.Entity) int64 {
+func autoCellShift(entities []*entity.Entity) uint8 {
+	const defaultShift uint8 = 4 // cell size 16
 	if len(entities) == 0 {
-		return 16
+		return defaultShift
 	}
 	dims := make([]int64, 0, len(entities))
 	for _, e := range entities {
@@ -504,16 +505,16 @@ func autoCellSize(entities []*entity.Entity) int64 {
 		}
 	}
 	if len(dims) == 0 {
-		return 16
+		return defaultShift
 	}
 	slices.Sort(dims)
 	median := dims[len(dims)/2]
 	if median <= 16 {
-		return 16
+		return defaultShift
 	}
 	shift := bits.Len64(uint64(median - 1))
 	if shift > 30 {
 		shift = 30
 	}
-	return int64(1) << shift
+	return uint8(shift) // #nosec G115 -- bounded <= 30 above
 }
