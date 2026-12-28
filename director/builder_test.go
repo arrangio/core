@@ -2,6 +2,7 @@ package director_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/arrangio/core/director"
@@ -340,5 +341,72 @@ func TestBuilder_ValidatesRules(t *testing.T) {
 				t.Fatalf("expected Build error for %s, got nil", tc.name)
 			}
 		})
+	}
+}
+
+func TestBuilderFixesAndIdempotency(t *testing.T) {
+	wMin := geometry.Point64{X: 0, Y: 0, Z: 0}
+	wMax := geometry.Point64{X: 40, Y: 40, Z: 20}
+
+	// auto cellSize == 0 + defaultDom.Max == worldMax - 1 + soft ZoneLoadRule ActiveWeight
+	e := entity.BuildTestEntity(entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 2, Y: 2, Z: 0}, W: 2, H: 2, D: 2})
+	z := zones.BuildTestZone(zones.TestZone{ID: 1, Name: "bin", Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 40, H: 40, D: 20})
+	b := director.NewBuilder(wMin, wMax, 0).
+		AddEntities(e).
+		AddZones(z)
+	b.AddSlotGroup(director.NewSlotGroup([]director.SlotDef{{Anchor: geometry.Point64{X: 1, Y: 1, Z: 0}}}))
+	b.AddSoftRule(rules.ZoneLoadRule{
+		Target: rules.Selector{MatchAny: true}, ZoneSelector: rules.ByID(1),
+		PropIndex: -1, ActiveZonePenalty: 2.0,
+	}, 3.0)
+	s1, err := b.Build()
+	if err != nil {
+		t.Fatalf("first Build failed: %v", err)
+	}
+	wantMax := geometry.Point64{X: wMax.X - 1, Y: wMax.Y - 1, Z: wMax.Z - 1}
+	if s1.Domains[0].Max != wantMax {
+		t.Fatalf("defaultDom.Max=%v, want %v", s1.Domains[0].Max, wantMax)
+	}
+	if got := director.NewScoreDirector(s1).CalculateTotalScore(); got.Soft != 6*director.ScoreScale {
+		t.Fatalf("soft ZoneLoadRule ActiveWeight not applied: got %+v, want Soft=6*ScoreScale", got)
+	}
+
+	// second Build must succeed independently
+	s2, err := b.Build()
+	if err != nil {
+		t.Fatalf("second Build failed: %v", err)
+	}
+	if s1.SlotGroups[0] == s2.SlotGroups[0] {
+		t.Fatal("Build reused same SlotGroup pointer across builds")
+	}
+
+	// strict validation & errors.Join
+	var nilAgg *director.UnplacedPenaltyIndex
+	_, err = director.NewBuilder(wMin, wMax, 8).
+		AddHardRule(nil).
+		AddAggregate(nilAgg).
+		Build()
+	if err == nil || !strings.Contains(err.Error(), "rule") || !strings.Contains(err.Error(), "aggregate") {
+		t.Fatalf("expected joined errors, got: %v", err)
+	}
+	if _, err := director.NewBuilder(wMin, wMax, 8).MaxExpandedTerms(-1).Build(); err == nil {
+		t.Fatal("expected error for negative MaxExpandedTerms without relational rules")
+	}
+	if _, err := director.NewBuilder(wMin, wMax, 8).
+		AddEntities(entity.BuildTestEntity(entity.TestEntity{ID: 1, W: 1, H: 1, D: 1})).
+		SetDomain(1, director.PlacementDomain{Kind: director.DomainBox, Min: wMin, Max: wMax}).
+		Build(); err == nil {
+		t.Fatal("expected error for DomainBox.Max == worldMax")
+	}
+	if _, err := director.NewBuilder(wMin, wMax, 8).
+		AddEntities(entity.BuildTestEntity(entity.TestEntity{ID: 1, W: 1, H: 1, D: 1})).
+		SetEntitySlot(1, 0, false).
+		Build(); err == nil {
+		t.Fatal("expected error for SetEntitySlot with placed=false and slot != NoSlot")
+	}
+	bOut := director.NewBuilder(wMin, wMax, 8)
+	bOut.AddSlotGroup(director.NewSlotGroup([]director.SlotDef{{Anchor: wMax}}))
+	if _, err := bOut.Build(); err == nil {
+		t.Fatal("expected error for out-of-bounds slot anchor")
 	}
 }

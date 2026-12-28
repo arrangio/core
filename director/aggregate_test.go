@@ -714,3 +714,88 @@ func TestBoundingBoxCustomEvaluator(t *testing.T) {
 		},
 	})
 }
+
+func TestZoneAggregateUsesBoundsCenter(t *testing.T) {
+	RunDirectorTest(t, DirectorTestCase{
+		Name: "in-place rotation keeping BoundsCenter in zone does not move zone count",
+		Entities: []entity.TestEntity{
+			{ID: 1, Anchor: geometry.Point64{X: 1, Y: 1, Z: 0}, W: 6, H: 2, D: 2, RotationMask: geometry.RotAxisZ},
+		},
+		Zones: []zones.TestZone{
+			{ID: 1, Name: "left", Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 5, H: 10, D: 10},
+			{ID: 2, Name: "right", Anchor: geometry.Point64{X: 5, Y: 0, Z: 0}, W: 5, H: 10, D: 10},
+		},
+		Run: func(t *testing.T, rig *TestRig) {
+			// entity bounds [1,7)x[1,3)x[0,2) -> center (4,2,1) in left zone [0,5)
+			idx, err := director.NewZoneLoadIndex(rules.ZoneLoadRule{
+				Target:       rules.Selector{MatchAny: true},
+				ZoneSelector: rules.ByID(2),
+				HasMaxCount:  true,
+				MaxCount:     0,
+				IsHard:       true,
+			}, rig.Zones)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rig.State.SetAggregates(idx)
+			if got := rig.Director.CalculateTotalScore(); got != (director.Score{}) {
+				t.Fatalf("initial score=%+v, want zero", got)
+			}
+
+			// move to X=2 -> bounds [2,8) -> center (5,2,1) enters right zone [5,10)
+			shift := director.ShiftOp(rig.State, 0, 1, 0, 0)
+			delta := rig.Director.ApplyMove(shift)
+			want := director.Score{Hard: 1 * director.ScoreScale}
+			if delta != want || rig.Director.CalculateTotalScore() != want {
+				t.Fatalf("delta=%+v total=%+v, want %+v", delta, rig.Director.CalculateTotalScore(), want)
+			}
+			rig.Director.RevertMove(shift)
+			if got := rig.Director.CalculateTotalScore(); got != (director.Score{}) {
+				t.Fatalf("reverted=%+v, want zero", got)
+			}
+		},
+	})
+}
+
+func TestZoneLoadExtremePropsNoOverflow(t *testing.T) {
+	e := entity.BuildTestEntity(entity.TestEntity{ID: 1, Anchor: geometry.Point64{X: 1, Y: 1, Z: 0}, W: 1, H: 1, D: 1})
+	e.Def.Props = []float64{-1e15}
+	z := zones.BuildTestZone(zones.TestZone{ID: 1, Name: "z", Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 10, H: 10, D: 10})
+	state, err := director.NewBuilder(geometry.Point64{X: -10, Y: -10, Z: -10}, geometry.Point64{X: 20, Y: 20, Z: 20}, 8).
+		AddEntities(e).
+		AddZones(z).
+		AddHardRule(rules.ZoneLoadRule{
+			Target: rules.Selector{MatchAny: true}, ZoneSelector: rules.ByID(1),
+			PropIndex: 0, HasMinProp: true, MinProp: 1e15,
+		}).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	score := director.NewScoreDirector(state).CalculateTotalScore()
+	if score.Hard <= 0 {
+		t.Fatalf("expected positive hard violation on extreme prop diff, got %+v", score)
+	}
+}
+
+func TestUnplacedPenaltyTinyWeightAccumulates(t *testing.T) {
+	wMin := geometry.Point64{X: -10, Y: -10, Z: -10}
+	wMax := geometry.Point64{X: 10, Y: 10, Z: 10}
+	b := director.NewBuilder(wMin, wMax, 8)
+	for id := uint64(1); id <= 20; id++ {
+		e := entity.BuildTestEntity(entity.TestEntity{ID: id, W: 1, H: 1, D: 1})
+		e.State.Placed = false
+		b.AddEntities(e)
+	}
+	state, err := b.AddSoftRule(rules.UnplacedPenaltyRule{
+		Target:  rules.Selector{MatchAny: true},
+		Penalty: 0.00001, // rounds to 0 per entity, but 20 * 0.00001 = 0.0002 -> Soft=2
+	}, 1.0).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := director.NewScoreDirector(state).CalculateTotalScore()
+	if got.Soft != 2 {
+		t.Fatalf("got Soft=%d, want 2", got.Soft)
+	}
+}

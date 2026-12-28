@@ -481,3 +481,53 @@ func TestCompileRelationalValidationErrors(t *testing.T) {
 		})
 	}
 }
+
+type ifaceHolder struct{ v any }
+
+func (ifaceHolder) Distance(a, b geometry.Point64) float64 { return 0 }
+func (ifaceHolder) EvaluatePair(a, b *entity.Entity) float64 { return 0 }
+
+func TestCompileRelationalEdgeCases(t *testing.T) {
+	m1 := entity.BuildTestEntity(entity.TestEntity{ID: 1, Tags: []int{1}, W: 2, H: 2, D: 2})
+	s1 := entity.BuildTestEntity(entity.TestEntity{ID: 2, IsStatic: true, Tags: []int{1}, W: 2, H: 2, D: 2})
+	s2 := entity.BuildTestEntity(entity.TestEntity{ID: 3, IsStatic: true, Tags: []int{1}, W: 2, H: 2, D: 2})
+	st := newCompileTestState(t, []*entity.Entity{m1, s1, s2}, nil)
+
+	// unhashable value inside interface field must not panic
+	plan, err := CompileRelational(st, RelationalSpecs{
+		DistanceRules: []rules.DistanceRule{
+			{From: rules.ByID(1), To: rules.ByID(2), Bounds: rules.MaxBounds(10), Metric: ifaceHolder{v: []int{1, 2}}, Weight: 1},
+		},
+		PairRules: []rules.PairRule{
+			{From: rules.ByID(1), To: rules.ByID(2), Eval: ifaceHolder{v: []int{3, 4}}, Weight: 1},
+		},
+	})
+	if err != nil || len(plan.Terms) != 2 {
+		t.Fatalf("unhashable interface field failed: len=%d err=%v", len(plan.Terms), err)
+	}
+
+	// typed-nil evaluator and metric must be rejected
+	var nilMetric *geometry.NavGridMetric
+	if _, err := CompileRelational(st, RelationalSpecs{
+		DistanceRules: []rules.DistanceRule{{From: rules.ByID(1), To: rules.ByID(2), Bounds: rules.MaxBounds(5), Metric: nilMetric, Weight: 1}},
+	}); err == nil {
+		t.Fatal("expected error for typed-nil metric")
+	}
+	var nilEval *ifaceHolder
+	if _, err := CompileRelational(st, RelationalSpecs{
+		PairRules: []rules.PairRule{{From: rules.ByID(1), To: rules.ByID(2), Eval: nilEval, Weight: 1}},
+	}); err == nil {
+		t.Fatal("expected error for typed-nil pair evaluator")
+	}
+
+	// selector expansion skips static-static pair (s1, s2) so MaxExpandedTerms=2 fits (m1, s1) and (m1, s2)
+	planSkip, err := CompileRelational(st, RelationalSpecs{
+		DistanceRules: []rules.DistanceRule{
+			{From: rules.Selector{Mask: tags.NewMask(1)}, To: rules.Selector{Mask: tags.NewMask(1)}, Bounds: rules.MaxBounds(10), Weight: 1},
+		},
+		MaxExpandedTerms: 2,
+	})
+	if err != nil || len(planSkip.Terms) != 2 {
+		t.Fatalf("expected 2 non-static pairs, got len=%d err=%v", len(planSkip.Terms), err)
+	}
+}

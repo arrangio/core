@@ -204,3 +204,84 @@ func TestMoves(t *testing.T) {
 		RunDirectorTest(t, tc)
 	}
 }
+
+func TestDirectorNonRotatableAndNoOpMoves(t *testing.T) {
+	RunDirectorTest(t, DirectorTestCase{
+		Name: "RotationOp and raw MoveOp preserve grid and bbox for RotNone entity",
+		Entities: []entity.TestEntity{
+			{ID: 1, Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}, W: 6, H: 2, D: 2, RotationMask: geometry.RotNone},
+			{ID: 2, Anchor: geometry.Point64{X: 4, Y: 0, Z: 0}, W: 2, H: 2, D: 2, RotationMask: geometry.RotNone},
+		},
+		Rules: []rules.Rule{
+			&rules.NoCollisionRule{Target: rules.Selector{MatchAny: true}, Obstacle: rules.Selector{MatchAny: true}},
+		},
+		Run: func(t *testing.T, rig *TestRig) {
+			bboxIdx, err := director.NewBoundingBoxIndex(rules.BoundingBoxRule{
+				Target: rules.Selector{MatchAny: true},
+				Axes:   rules.BBoxAxesXY,
+				Mode:   rules.BBoxSumSpans,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rig.State.SetAggregates(bboxIdx)
+			initScore := rig.Director.CalculateTotalScore()
+
+			if op := director.RotationOp(rig.State, 0, 1); op.Count != 0 {
+				t.Fatalf("RotationOp on RotNone returned Count=%d, want 0", op.Count)
+			}
+			if op := director.SwapOp(rig.State, 0, 0); op.Count != 0 {
+				t.Fatalf("self SwapOp returned Count=%d, want 0", op.Count)
+			}
+
+			// raw MoveOp with forbidden rotation must not corrupt grid or bbox
+			before := rig.State.PoseOf(0)
+			after := before
+			after.Rot = 1
+			rawRot := director.SingleMove(director.MoveRotation, director.Edit{Entity: 0, Before: before, After: after})
+			delta := rig.Director.ApplyMove(rawRot)
+			if delta != (director.Score{}) {
+				t.Fatalf("raw forbidden rotation delta=%+v, want zero", delta)
+			}
+			if got := freshGridScore(t, rig.State); got != initScore {
+				t.Fatalf("freshGridScore=%+v, want %+v", got, initScore)
+			}
+			rig.Director.RevertMove(rawRot)
+			if got := freshGridScore(t, rig.State); got != initScore {
+				t.Fatalf("after revert freshGridScore=%+v, want %+v", got, initScore)
+			}
+		},
+	})
+}
+
+func TestRotationOpPreservesSlot(t *testing.T) {
+	wMin := geometry.Point64{X: -20, Y: -20, Z: -20}
+	wMax := geometry.Point64{X: 20, Y: 20, Z: 20}
+	e := entity.BuildTestEntity(entity.TestEntity{ID: 1, W: 4, H: 2, D: 2, RotationMask: geometry.RotAxisZ})
+	b := director.NewBuilder(wMin, wMax, 8)
+	sgIdx := b.AddSlotGroup(director.NewSlotGroup([]director.SlotDef{{Anchor: geometry.Point64{X: 0, Y: 0, Z: 0}}}))
+	state, err := b.AddEntities(e).
+		SetDomain(1, director.PlacementDomain{Kind: director.DomainSlots, SlotGroup: sgIdx}).
+		SetEntitySlot(1, 0, true).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd := director.NewScoreDirector(state)
+	newRot, ok := geometry.RotAxisZ.Without(0).Nth(0)
+	if !ok {
+		t.Fatal("failed to pick allowed rotation from RotAxisZ")
+	}
+	rot := director.RotationOp(state, 0, newRot)
+	if rot.Count != 1 {
+		t.Fatalf("expected valid rotation move for rot %d, got Count=%d", newRot, rot.Count)
+	}
+	sd.ApplyMove(rot)
+	if state.SlotOf(0) != 0 || state.SlotGroups[sgIdx].FreeCount() != 0 {
+		t.Fatalf("slot lost after rotation: slot=%d free=%d", state.SlotOf(0), state.SlotGroups[sgIdx].FreeCount())
+	}
+	sd.RevertMove(rot)
+	if state.SlotOf(0) != 0 || state.SlotGroups[sgIdx].FreeCount() != 0 {
+		t.Fatalf("slot lost after revert: slot=%d free=%d", state.SlotOf(0), state.SlotGroups[sgIdx].FreeCount())
+	}
+}

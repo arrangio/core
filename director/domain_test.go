@@ -6,6 +6,7 @@ import (
 	"github.com/arrangio/core/director"
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
+	"github.com/arrangio/core/grid"
 	"github.com/arrangio/core/rules"
 )
 
@@ -142,5 +143,55 @@ func TestSlotMoves(t *testing.T) {
 		sd.RevertMove(swap)
 	}); allocs != 0 {
 		t.Errorf("SwapOp allocated %.2f times/op, want 0", allocs)
+	}
+}
+
+func TestSlotGroupAndSetEntityPlacementGuards(t *testing.T) {
+	sg := director.NewSlotGroup([]director.SlotDef{
+		{Anchor: geometry.Point64{X: 0}},
+		{Anchor: geometry.Point64{X: 10}},
+	})
+	sg.Occupy(-1, 0)
+	sg.Occupy(99, 0)
+	sg.Occupy(0, -1)
+	if sg.FreeCount() != 2 {
+		t.Fatalf("invalid Occupy mutated FreeCount: %d", sg.FreeCount())
+	}
+	sg.Occupy(0, 1)
+	sg.Occupy(0, 2) // already occupied -> ignored
+	if sg.Occupants[0] != 1 {
+		t.Fatalf("double Occupy overwrote occupant: got %d, want 1", sg.Occupants[0])
+	}
+	sg.Release(-1)
+	sg.Release(99)
+	sg.Release(1) // already free -> ignored
+	if sg.FreeCount() != 1 {
+		t.Fatalf("invalid Release mutated FreeCount: %d", sg.FreeCount())
+	}
+
+	g, err := grid.NewGrid[*entity.Entity](3, -20, -20, -20, 40, 40, 40, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := entity.BuildTestEntity(entity.TestEntity{ID: 1, W: 2, H: 2, D: 2})
+	state := director.NewState(g, nil, []*entity.Entity{e}, nil)
+	state.SetPlacement([]director.PlacementDomain{{Kind: director.DomainSlots, SlotGroup: 0}}, []*director.SlotGroup{sg})
+	unplacedIdx, err := director.NewUnplacedPenaltyIndex(rules.UnplacedPenaltyRule{Target: rules.Selector{MatchAny: true}, Penalty: 5, IsHard: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.SetAggregates(unplacedIdx)
+
+	state.SetEntityPlacement(0, 1, true)
+	if state.SlotOf(0) != 1 || state.Entities[0].State.Anchor.X != 10 || sg.Occupants[1] != 0 {
+		t.Fatalf("SetEntityPlacement(0, 1, true) did not sync slot/anchor")
+	}
+	sd := director.NewScoreDirector(state)
+	if got := sd.CalculateTotalScore(); got != (director.Score{}) {
+		t.Fatalf("score after placing in slot = %+v, want zero", got)
+	}
+	state.SetEntityPlacement(0, 1, false)
+	if state.SlotOf(0) != director.NoSlot || sg.FreeCount() != 1 || sd.CalculateTotalScore().Hard != 5*director.ScoreScale {
+		t.Fatalf("SetEntityPlacement unplace did not sync slot/aggregate")
 	}
 }

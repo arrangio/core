@@ -20,8 +20,7 @@ const (
 	fuzzAreaHalfSize  = 30
 	fuzzRevertPercent = 30
 	fuzzCheckInterval = 1000
-	fuzzGridBound     = 1000
-	fuzzGridCellSize  = 100
+	combinedFuzzSteps = 20_000
 )
 
 func fuzzEntities(rng *rand.Rand) []entity.TestEntity {
@@ -47,16 +46,80 @@ func fuzzEntities(rng *rand.Rand) []entity.TestEntity {
 	return out
 }
 
+// `assertSlotGroupInvariants` checks consistency between `SlotGroup` sparse sets and `State.SlotOf`
+func assertSlotGroupInvariants(t *testing.T, state *director.State) {
+	t.Helper()
+	for sgIdx, sg := range state.SlotGroups {
+		if len(sg.FreeSlots) > len(sg.Slots) {
+			t.Fatalf("slot group %d: FreeSlots len %d > Slots len %d", sgIdx, len(sg.FreeSlots), len(sg.Slots))
+		}
+		freeSeen := make(map[int32]bool, len(sg.FreeSlots))
+		for pos, slot := range sg.FreeSlots {
+			if slot < 0 || int(slot) >= len(sg.Slots) {
+				t.Fatalf("slot group %d: invalid free slot %d at pos %d", sgIdx, slot, pos)
+			}
+			if freeSeen[slot] {
+				t.Fatalf("slot group %d: duplicate free slot %d", sgIdx, slot)
+			}
+			freeSeen[slot] = true
+			if sg.Occupants[slot] != -1 {
+				t.Fatalf("slot group %d: free slot %d has occupant %d", sgIdx, slot, sg.Occupants[slot])
+			}
+		}
+		for slot, occ := range sg.Occupants {
+			s := int32(slot) // #nosec G115 -- slot count fits in int32
+			if occ == -1 {
+				if !freeSeen[s] {
+					t.Fatalf("slot group %d: empty slot %d missing from FreeSlots", sgIdx, slot)
+				}
+				continue
+			}
+			if freeSeen[s] {
+				t.Fatalf("slot group %d: occupied slot %d present in FreeSlots", sgIdx, slot)
+			}
+			if occ < 0 || int(occ) >= len(state.Entities) {
+				t.Fatalf("slot group %d: slot %d has invalid occupant %d", sgIdx, slot, occ)
+			}
+			if !state.IsPlaced(int(occ)) || state.SlotOf(int(occ)) != s {
+				t.Fatalf("slot group %d: slot %d occupant %d mismatch (placed=%v slot=%d)", sgIdx, slot, occ, state.IsPlaced(int(occ)), state.SlotOf(int(occ)))
+			}
+		}
+	}
+	for i := range state.Entities {
+		slot := state.SlotOf(i)
+		if !state.IsPlaced(i) || i >= len(state.Domains) || state.Domains[i].Kind != director.DomainSlots {
+			if slot != director.NoSlot {
+				t.Fatalf("entity %d: unexpected slot %d (placed=%v)", i, slot, state.IsPlaced(i))
+			}
+			continue
+		}
+		sg := state.SlotGroups[state.Domains[i].SlotGroup]
+		if slot != director.NoSlot && (slot < 0 || int(slot) >= len(sg.Occupants) || sg.Occupants[slot] != int32(i)) {
+			t.Fatalf("entity %d: slot %d occupant mismatch", i, slot)
+		}
+	}
+}
+
 // `freshGridScore` rebuilds a brand-new `EntityGrid` from `state.AllEntities`
 // and evaluates the full score to catch any `Grid.Move` or delta drift
 func freshGridScore(t *testing.T, state *director.State) director.Score {
 	t.Helper()
 
+	wMin, wMax := state.EntityGrid.WorldBounds()
+	maxSpan := max(uint64(wMax.X-wMin.X), uint64(wMax.Y-wMin.Y), uint64(wMax.Z-wMin.Z))
+	var shiftBits uint8 = 3
+	for shiftBits < 30 && (maxSpan>>shiftBits) > 64 {
+		shiftBits++
+	}
+	eCap := len(state.AllEntities) * 8
+	if eCap < 64 {
+		eCap = 64
+	}
 	freshGrid, err := grid.NewGrid[*entity.Entity](
-		3,
-		-fuzzGridBound, -fuzzGridBound, -fuzzGridBound,
-		fuzzGridBound, fuzzGridBound, fuzzGridBound,
-		fuzzGridCellSize,
+		shiftBits,
+		wMin.X, wMin.Y, wMin.Z,
+		wMax.X, wMax.Y, wMax.Z,
+		eCap,
 	)
 	if err != nil {
 		t.Fatalf("NewGrid failed: %v", err)
@@ -150,7 +213,7 @@ func TestScoreDirectorFuzz100k(t *testing.T) {
 					}
 					for i := uint8(0); i < m.Count; i++ {
 						ed := m.Edits[i]
-						if got := director.PoseOf(rig.Entities[ed.Entity]); got != ed.Before {
+						if got := rig.State.PoseOf(ed.Entity); got != ed.Before {
 							t.Fatalf("step %d (%s): entity %d pose=%+v != before=%+v", step, m.Kind, ed.Entity, got, ed.Before)
 						}
 					}
@@ -298,4 +361,196 @@ func TestScoreDirectorRelationalFuzz100k(t *testing.T) {
 			}
 		},
 	})
+}
+
+// `TestScoreDirectorCombinedFuzz` builds a scene via `Builder` (auto cell size) combining all 4 plans,
+// `SlotGroup`, rotated offset `VoxelShape`, `NavGridMetric`, static obstacles, and hostile edge moves
+func TestScoreDirectorCombinedFuzz(t *testing.T) {
+	rng := rand.New(rand.NewPCG(2026, 42))
+	const (
+		tagBox   = 1
+		tagSlot  = 2
+		tagWall  = 3
+		tagZone  = 4
+		wMinX    = -40
+		wMaxX    = 40
+		wMinZ    = -20
+		wMaxZ    = 20
+	)
+	wMin := geometry.Point64{X: wMinX, Y: wMinX, Z: wMinZ}
+	wMax := geometry.Point64{X: wMaxX, Y: wMaxX, Z: wMaxZ}
+	facings := &geometry.Facings{"front": {X: 0, Y: 1, Z: 0}}
+
+	b := director.NewBuilder(wMin, wMax, 0)
+
+	// static wall obstacle
+	wall := entity.BuildTestEntity(entity.TestEntity{
+		ID: 100, IsStatic: true, Tags: []int{tagWall},
+		Anchor: geometry.Point64{X: 0, Y: -10, Z: -5}, W: 6, H: 20, D: 10,
+	})
+	b.AddEntities(wall)
+
+	// box-domain entities including an offset `VoxelShape`
+	voxelShape := geometry.NewVoxelShape([]geometry.Point{
+		{X: 1, Y: 0, Z: 0},
+		{X: 2, Y: 0, Z: 0},
+		{X: 2, Y: 1, Z: 0},
+	})
+	voxelDef := entity.NewEntityDef(false, geometry.RotAxisZ, []float64{1.5}, voxelShape, facings)
+	voxelEnt := entity.NewEntity(voxelDef, 1, tags.NewMask(tagBox), geometry.Point64{X: -12, Y: 0, Z: 0})
+	b.AddEntities(voxelEnt)
+	b.SetDomain(1, director.PlacementDomain{
+		Kind: director.DomainBox,
+		Min:  geometry.Point64{X: -30, Y: -30, Z: -10},
+		Max:  geometry.Point64{X: 30, Y: 30, Z: 10},
+		Step: geometry.Point64{X: 1, Y: 1, Z: 1},
+	})
+
+	for id := uint64(2); id <= 7; id++ {
+		mask := geometry.RotAll24
+		if id%2 == 0 {
+			mask = geometry.RotNone
+		}
+		box, err := geometry.NewBox(3, 2, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		def := entity.NewEntityDef(false, mask, []float64{float64(id) * 0.4}, box, facings)
+		e := entity.NewEntity(def, id, tags.NewMask(tagBox), geometry.Point64{
+			X: int64(-20 + int(id)*4), Y: int64(-6 + int(id)*2), Z: 0,
+		})
+		b.AddEntities(e)
+		b.SetDomain(id, director.PlacementDomain{
+			Kind: director.DomainBox,
+			Min:  geometry.Point64{X: -30, Y: -30, Z: -10},
+			Max:  geometry.Point64{X: 30, Y: 30, Z: 10},
+			Step: geometry.Point64{X: 1, Y: 1, Z: 1},
+		})
+	}
+
+	// slot-domain entities sharing one `SlotGroup`
+	slots := []director.SlotDef{
+		{Anchor: geometry.Point64{X: -25, Y: 15, Z: 0}},
+		{Anchor: geometry.Point64{X: -15, Y: 15, Z: 0}},
+		{Anchor: geometry.Point64{X: 15, Y: 15, Z: 0}},
+		{Anchor: geometry.Point64{X: 25, Y: 15, Z: 0}},
+		{Anchor: geometry.Point64{X: 25, Y: -15, Z: 0}},
+	}
+	sgIdx := b.AddSlotGroup(director.NewSlotGroup(slots))
+	slotDom := director.PlacementDomain{Kind: director.DomainSlots, SlotGroup: sgIdx}
+	for i := 0; i < 4; i++ {
+		id := uint64(8 + i)
+		e := entity.BuildTestEntity(entity.TestEntity{
+			ID: id, Tags: []int{tagSlot}, W: 2, H: 2, D: 2, RotationMask: geometry.RotAxisZ,
+		})
+		e.Def.Props = []float64{0.7}
+		b.AddEntities(e).SetDomain(id, slotDom)
+		if i < 3 {
+			b.SetEntitySlot(id, int32(i), true)
+		} else {
+			b.SetEntitySlot(id, director.NoSlot, false)
+		}
+	}
+
+	// two adjacent zones covering the play area
+	z1 := zones.BuildTestZone(zones.TestZone{ID: 1, Name: "west", Tags: []int{tagZone}, Anchor: geometry.Point64{X: -40, Y: -40, Z: -20}, W: 40, H: 80, D: 40})
+	z2 := zones.BuildTestZone(zones.TestZone{ID: 2, Name: "east", Tags: []int{tagZone}, Anchor: geometry.Point64{X: 0, Y: -40, Z: -20}, W: 40, H: 80, D: 40})
+	b.AddZones(z1, z2)
+
+	wallMin, wallMax := wall.WorldBounds()
+	nav, err := geometry.NewNavGridMetric(geometry.NavGridConfig{
+		WorldMin: geometry.Point64{X: wMinX, Y: wMinX, Z: wMinZ},
+		WorldMax: geometry.Point64{X: wMaxX, Y: wMaxX, Z: wMaxZ},
+		Step:     10,
+		Force2D:  true,
+	}, []geometry.Bounds64{{Min: wallMin, Max: wallMax}})
+	if err != nil {
+		t.Fatalf("NewNavGridMetric failed: %v", err)
+	}
+
+	anySel := rules.Selector{MatchAny: true}
+	b.AddHardRule(&rules.ContainmentRule{Target: anySel, Min: wMin, Max: wMax}).
+		AddSoftRule(&rules.OrientationRule{Target: rules.Selector{Mask: tags.NewMask(tagBox)}, Marker: "front", TargetVector: geometry.Point64{X: 0, Y: 1, Z: 0}}, 1.0).
+		AddHardRule(&rules.ZoneExclusionRule{Target: rules.Selector{Mask: tags.NewMask(tagBox)}, Zone: rules.ByID(1)}).
+		AddHardRule(&rules.NoCollisionRule{Target: anySel, Obstacle: anySel}).
+		AddHardRule(&rules.ClearanceRule{Target: rules.Selector{Mask: tags.NewMask(tagBox)}, Obstacle: rules.Selector{Mask: tags.NewMask(tagWall)}, Padding: geometry.Point64{X: 2, Y: 2, Z: 0}}).
+		AddSoftRule(&rules.AlignmentRule{Target: rules.Selector{Mask: tags.NewMask(tagBox)}, Axis: rules.AxisY, Radius: 12}, 0.5).
+		AddSoftRule(rules.DistanceRule{From: rules.ByID(1), To: rules.ByID(2), Bounds: rules.MaxBounds(15), Metric: nav}, 1.0).
+		AddHardRule(rules.DistanceRule{From: rules.ByID(8), To: rules.ByID(9), Bounds: rules.BandBounds(5, 35), Metric: geometry.L1Metric{}}).
+		AddSoftRule(rules.PairRule{From: rules.ByID(1), To: rules.ByID(8), Eval: fuzzDirectedUnplacedEval{}, Ordered: true, EvalUnplaced: true}, 0.5).
+		AddHardRule(rules.UnplacedPenaltyRule{Target: anySel, Penalty: 10}).
+		AddHardRule(rules.ZoneLoadRule{Target: anySel, ZoneSelector: rules.Selector{Mask: tags.NewMask(tagZone)}, PropIndex: 0, HasMaxCount: true, MaxCount: 5, HasMaxProp: true, MaxProp: 6.0, ActiveZonePenalty: 5}).
+		AddSoftRule(rules.BoundingBoxRule{Target: anySel, Axes: rules.BBoxAxesXY, Mode: rules.BBoxSumSpans}, 1.0)
+
+	state, err := b.Build()
+	if err != nil {
+		t.Fatalf("Builder.Build failed: %v", err)
+	}
+	sd := director.NewScoreDirector(state)
+	gen := solver.NewMoveGenerator(2026, geometry.Point64{X: -30, Y: -30, Z: -10}, geometry.Point64{X: 30, Y: 30, Z: 10}, solver.DefaultMoveWeights)
+
+	assertSlotGroupInvariants(t, state)
+	runningScore := sd.CalculateTotalScore()
+	if fresh := freshGridScore(t, state); fresh != runningScore {
+		t.Fatalf("initial fresh=%+v != running=%+v", fresh, runningScore)
+	}
+
+	for step := 0; step < combinedFuzzSteps; step++ {
+		var m director.MoveOp
+		var ok bool
+		switch rng.IntN(20) {
+		case 0:
+			// empty no-op move
+			m = director.MoveOp{}
+			ok = true
+		case 1:
+			// self-swap no-op
+			idx := rng.IntN(len(state.Entities))
+			m = director.SwapOp(state, idx, idx)
+			ok = true
+		case 2:
+			// illegal rotation attempt (returns no-op on RotNone entities)
+			idx := rng.IntN(len(state.Entities))
+			m = director.RotationOp(state, idx, 3)
+			ok = true
+		case 3:
+			// unplace (including already-unplaced)
+			idx := rng.IntN(len(state.Entities))
+			m = director.UnplaceOp(state, idx)
+			ok = true
+		default:
+			m, ok = gen.NextRandom(state)
+		}
+		if !ok {
+			continue
+		}
+
+		prevScore := runningScore
+		delta := sd.ApplyMove(m)
+		runningScore = runningScore.Add(delta)
+
+		if full := sd.CalculateTotalScore(); runningScore != full {
+			t.Fatalf("step %d (%s): running=%+v != full=%+v (delta=%+v)", step, m.Kind, runningScore, full, delta)
+		}
+		if step%fuzzCheckInterval == 0 || step == combinedFuzzSteps-1 {
+			assertSlotGroupInvariants(t, state)
+			if fresh := freshGridScore(t, state); fresh != runningScore {
+				t.Fatalf("step %d (%s): fresh=%+v != running=%+v", step, m.Kind, fresh, runningScore)
+			}
+		}
+
+		if rng.IntN(100) < fuzzRevertPercent {
+			sd.RevertMove(m)
+			runningScore = prevScore
+			if reverted := sd.CalculateTotalScore(); reverted != prevScore {
+				t.Fatalf("step %d (%s): reverted=%+v != prev=%+v", step, m.Kind, reverted, prevScore)
+			}
+			for i := uint8(0); i < m.Count; i++ {
+				ed := m.Edits[i]
+				if got := state.PoseOf(ed.Entity); got != ed.Before {
+					t.Fatalf("step %d (%s): entity %d pose=%+v != before=%+v", step, m.Kind, ed.Entity, got, ed.Before)
+				}
+			}
+		}
+	}
 }

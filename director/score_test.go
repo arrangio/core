@@ -74,3 +74,21 @@ func TestBoundRule_EvaluateScore(t *testing.T) {
 		t.Errorf("negative weight must sanitize to 0, got %f", got.Weight())
 	}
 }
+
+func TestScoreInfWeightAndSaturatedSum(t *testing.T) {
+	if got := director.Soft(nil, math.Inf(1)); got.Weight() != 0 {
+		t.Fatalf("+Inf soft weight sanitized to %v, want 0", got.Weight())
+	}
+	if got := director.HardWeighted(nil, math.Inf(1)); got.Weight() != 0 {
+		t.Fatalf("+Inf hard weight sanitized to %v, want 0", got.Weight())
+	}
+
+	huge := director.Hard(nil).EvaluateScore(math.Inf(1))
+	sum := huge.Add(huge).Add(huge).Add(huge)
+	if sum.Hard <= 0 {
+		t.Fatalf("sum of 4 saturated scores overflowed: %+v", sum)
+	}
+	if !huge.BetterThan(sum) {
+		t.Fatalf("expected %+v better than %+v", huge, sum)
+	}
+}
