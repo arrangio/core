@@ -102,9 +102,9 @@ func SwapMove(a, b Edit) MoveOp {
 	}
 }
 
-// `ShiftOp` builds a `MoveShift` for `e` by `(dx, dy, dz)`
-func ShiftOp(entityIdx int, e *entity.Entity, dx, dy, dz int64) MoveOp {
-	before := PoseOf(e)
+// `ShiftOp` builds a `MoveShift` for `s.Entities[entityIdx]` by `(dx, dy, dz)`
+func ShiftOp(s *State, entityIdx int, dx, dy, dz int64) MoveOp {
+	before := s.PoseOf(entityIdx)
 	after := before
 	after.X += dx
 	after.Y += dy
@@ -112,9 +112,9 @@ func ShiftOp(entityIdx int, e *entity.Entity, dx, dy, dz int64) MoveOp {
 	return SingleMove(MoveShift, Edit{Entity: entityIdx, Before: before, After: after})
 }
 
-// `TeleportOp` builds a `MoveTeleport` for `e` to `newAnchor`
-func TeleportOp(entityIdx int, e *entity.Entity, newAnchor geometry.Point64) MoveOp {
-	before := PoseOf(e)
+// `TeleportOp` builds a `MoveTeleport` for `s.Entities[entityIdx]` to `newAnchor`
+func TeleportOp(s *State, entityIdx int, newAnchor geometry.Point64) MoveOp {
+	before := s.PoseOf(entityIdx)
 	after := before
 	after.X = newAnchor.X
 	after.Y = newAnchor.Y
@@ -122,9 +122,14 @@ func TeleportOp(entityIdx int, e *entity.Entity, newAnchor geometry.Point64) Mov
 	return SingleMove(MoveTeleport, Edit{Entity: entityIdx, Before: before, After: after})
 }
 
-// `RotationOp` builds a `MoveRotation` for `e` to `newRot` while keeping its world min corner fixed
-func RotationOp(entityIdx int, e *entity.Entity, newRot uint8) MoveOp {
-	before := PoseOf(e)
+// `RotationOp` builds a `MoveRotation` for `s.Entities[entityIdx]` to `newRot` while keeping its world min corner fixed
+// returns a no-op when `newRot` is not allowed by `RotationMask`
+func RotationOp(s *State, entityIdx int, newRot uint8) MoveOp {
+	e := s.Entities[entityIdx]
+	if e.Def != nil && !e.Def.RotationMask.Allows(newRot) {
+		return MoveOp{Kind: MoveRotation}
+	}
+	before := s.PoseOf(entityIdx)
 	oldMin, _ := e.BoundsAt(geometry.Point64{X: before.X, Y: before.Y, Z: before.Z}, before.Rot)
 	rotMin, _ := e.BoundsAt(geometry.Point64{}, newRot)
 	after := before
@@ -135,22 +140,12 @@ func RotationOp(entityIdx int, e *entity.Entity, newRot uint8) MoveOp {
 	return SingleMove(MoveRotation, Edit{Entity: entityIdx, Before: before, After: after})
 }
 
-// `SwapOp` builds a `MoveSwap` exchanging the anchor positions of `a` and `b`
-func SwapOp(idxA int, a *entity.Entity, idxB int, b *entity.Entity) MoveOp {
-	beforeA := PoseOf(a)
-	beforeB := PoseOf(b)
-	afterA := beforeA
-	afterA.X, afterA.Y, afterA.Z, afterA.Slot = beforeB.X, beforeB.Y, beforeB.Z, beforeB.Slot
-	afterB := beforeB
-	afterB.X, afterB.Y, afterB.Z, afterB.Slot = beforeA.X, beforeA.Y, beforeA.Z, beforeA.Slot
-	return SwapMove(
-		Edit{Entity: idxA, Before: beforeA, After: afterA},
-		Edit{Entity: idxB, Before: beforeB, After: afterB},
-	)
-}
-
-// `SwapInState` builds a `MoveSwap` using full `State` poses (preserving `Slot` and `Placed`)
-func SwapInState(s *State, idxA, idxB int) MoveOp {
+// `SwapOp` builds a `MoveSwap` exchanging full `State` poses of `idxA` and `idxB`
+// returns a no-op when `idxA == idxB`
+func SwapOp(s *State, idxA, idxB int) MoveOp {
+	if idxA == idxB {
+		return MoveOp{Kind: MoveSwap}
+	}
 	beforeA := s.PoseOf(idxA)
 	beforeB := s.PoseOf(idxB)
 	afterA := beforeA

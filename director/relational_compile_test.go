@@ -307,7 +307,7 @@ func TestCompileRelationalStaticEdgesAndMultipleRules(t *testing.T) {
 
 	sd := NewScoreDirector(st)
 	before := sd.CalculateTotalScore()
-	shift := ShiftOp(0, st.Entities[0], -5, 0, 0)
+	shift := ShiftOp(st, 0, -5, 0, 0)
 	delta := sd.ApplyMove(shift)
 	after := sd.CalculateTotalScore()
 	if delta != after.Sub(before) {

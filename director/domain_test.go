@@ -119,15 +119,15 @@ func TestSlotMoves(t *testing.T) {
 		t.Fatalf("AssignOp revert failed: occupants=%v slot=%d", sg.Occupants, state.SlotOf(0))
 	}
 
-	// SwapInState: atomically swap slots 0 and 1
-	swap := director.SwapInState(state, 0, 1)
+	// SwapOp: atomically swap slots 0 and 1
+	swap := director.SwapOp(state, 0, 1)
 	deltaSwap := sd.ApplyMove(swap)
 	if deltaSwap != sd.CalculateTotalScore().Sub(before) || state.SlotOf(0) != 1 || state.SlotOf(1) != 0 {
-		t.Fatalf("SwapInState failed: delta=%+v occupants=%v", deltaSwap, sg.Occupants)
+		t.Fatalf("SwapOp failed: delta=%+v occupants=%v", deltaSwap, sg.Occupants)
 	}
 	sd.RevertMove(swap)
 	if state.SlotOf(0) != 0 || state.SlotOf(1) != 1 {
-		t.Fatalf("SwapInState revert failed: occupants=%v", sg.Occupants)
+		t.Fatalf("SwapOp revert failed: occupants=%v", sg.Occupants)
 	}
 
 	// verify 0 allocs/op on both slot moves
@@ -141,6 +141,6 @@ func TestSlotMoves(t *testing.T) {
 		_ = sd.ApplyMove(swap)
 		sd.RevertMove(swap)
 	}); allocs != 0 {
-		t.Errorf("SwapInState allocated %.2f times/op, want 0", allocs)
+		t.Errorf("SwapOp allocated %.2f times/op, want 0", allocs)
 	}
 }

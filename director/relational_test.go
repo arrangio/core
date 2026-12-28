@@ -215,7 +215,7 @@ func TestScoreDirectorRelational(t *testing.T) {
 		})
 
 		before := sd.CalculateTotalScore()
-		swap := SwapOp(0, e0, 1, e1)
+		swap := SwapOp(sd.State, 0, 1)
 		delta := sd.ApplyMove(swap)
 		if after := sd.CalculateTotalScore(); delta != after.Sub(before) {
 			t.Fatalf("delta=%+v != actual=%+v", delta, after.Sub(before))
@@ -237,7 +237,7 @@ func TestScoreDirectorRelational(t *testing.T) {
 		}
 
 		before := sd.CalculateTotalScore()
-		shift := ShiftOp(0, e0, -5, 0, 0)
+		shift := ShiftOp(st, 0, -5, 0, 0)
 		delta := sd.ApplyMove(shift)
 		if after := sd.CalculateTotalScore(); delta != (Score{Hard: -5 * ScoreScale}) || after != (Score{}) {
 			t.Fatalf("delta=%+v after=%+v", delta, after)
@@ -292,7 +292,7 @@ func TestScoreDirectorRelational(t *testing.T) {
 		}
 
 		before := sd.CalculateTotalScore()
-		shift := ShiftOp(0, e0, 2, 0, 0)
+		shift := ShiftOp(st, 0, 2, 0, 0)
 		delta := sd.ApplyMove(shift)
 		if after := sd.CalculateTotalScore(); delta != after.Sub(before) || after != (Score{}) {
 			t.Fatalf("delta=%+v after=%+v", delta, after)
@@ -313,7 +313,7 @@ func TestScoreDirectorRelational(t *testing.T) {
 		sd.termStamp[0] = math.MaxUint32
 
 		before := sd.CalculateTotalScore()
-		delta := sd.ApplyMove(SwapOp(0, e0, 1, e1))
+		delta := sd.ApplyMove(SwapOp(sd.State, 0, 1))
 		if after := sd.CalculateTotalScore(); delta != after.Sub(before) || sd.termEpoch != 1 {
 			t.Fatalf("delta=%+v actual=%+v epoch=%d", delta, after.Sub(before), sd.termEpoch)
 		}

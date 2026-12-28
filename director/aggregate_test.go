@@ -118,10 +118,10 @@ func TestAggregateFastPath(t *testing.T) {
 				t.Fatalf("initial total = %+v, want %+v", got, wantInitial)
 			}
 
-			shift := director.ShiftOp(0, rig.State.Entities[0], 4, 0, 0)
+			shift := director.ShiftOp(rig.State, 0, 4, 0, 0)
 			assertAggregateStep(t, rig, shift, director.Score{Hard: 0, Soft: 2 * director.ScoreScale})
 
-			swap := director.SwapOp(0, rig.State.Entities[0], 1, rig.State.Entities[1])
+			swap := director.SwapOp(rig.State, 0, 1)
 			assertAggregateStep(t, rig, swap, wantInitial)
 
 			unplace := director.UnplaceOp(rig.State, 1)
@@ -269,7 +269,7 @@ func TestZoneLoadIndex(t *testing.T) {
 			// move entity 3 from bin-2 [10,20) to bin-1 [0,10):
 			// bin-1 has 3 objs (excess 1) and 0.6 prop (excess 0.1) -> Hard = 1.1 * ScoreScale
 			// only bin-1 is active -> Soft = 10 * ScoreScale
-			moveIntoBin1 := director.TeleportOp(2, rig.State.Entities[2], geometry.Point64{X: 2, Y: 0, Z: 0})
+			moveIntoBin1 := director.TeleportOp(rig.State, 2, geometry.Point64{X: 2, Y: 0, Z: 0})
 			assertAggregateStep(t, rig, moveIntoBin1, director.Score{
 				Hard: 11_000,
 				Soft: 10 * director.ScoreScale,
@@ -277,19 +277,19 @@ func TestZoneLoadIndex(t *testing.T) {
 
 			// half-open upper boundary check: X=10 is outside bin-1 [0,10) and inside bin-2 [10,20);
 			// X=20 is outside bin-2 [10,20)
-			moveOutsideAll := director.TeleportOp(2, rig.State.Entities[2], geometry.Point64{X: 20, Y: 0, Z: 0})
+			moveOutsideAll := director.TeleportOp(rig.State, 2, geometry.Point64{X: 20, Y: 0, Z: 0})
 			assertAggregateStep(t, rig, moveOutsideAll, director.Score{
 				Soft: 10 * director.ScoreScale,
 			})
 
 			// repeated moves back and forth must leave zero float drift
 			for i := 0; i < 100; i++ {
-				m := director.TeleportOp(0, rig.State.Entities[0], geometry.Point64{X: 11, Y: 0, Z: 0})
+				m := director.TeleportOp(rig.State, 0, geometry.Point64{X: 11, Y: 0, Z: 0})
 				_ = rig.Director.ApplyMove(m)
 				if i%2 == 0 {
 					rig.Director.RevertMove(m)
 				} else {
-					back := director.TeleportOp(0, rig.State.Entities[0], geometry.Point64{X: 0, Y: 0, Z: 0})
+					back := director.TeleportOp(rig.State, 0, geometry.Point64{X: 0, Y: 0, Z: 0})
 					rig.Director.ApplyMove(back)
 				}
 			}
@@ -365,7 +365,7 @@ func TestBoundingBoxIndex(t *testing.T) {
 
 			// shrink max X from 12 to 8 by moving entity 2 inward to X=6 -> X [0,8) span=8, Y [0,8) span=8, Z [0,3) span=3
 			// sum=19, max=8 (<=10 -> Hard 0), area=64, vol=192 -> Soft = 275*ScoreScale
-			moveInward := director.TeleportOp(1, rig.State.Entities[1], geometry.Point64{X: 6, Y: 3, Z: 0})
+			moveInward := director.TeleportOp(rig.State, 1, geometry.Point64{X: 6, Y: 3, Z: 0})
 			assertAggregateStep(t, rig, moveInward, director.Score{Soft: 275 * director.ScoreScale})
 
 			// rotate entity 1 by 90 deg around Z so W=4,H=2 becomes W=2,H=4 -> Y [0,8), X [0,12), Z [0,3)
@@ -380,7 +380,7 @@ func TestBoundingBoxIndex(t *testing.T) {
 			if rot90 == 0 {
 				t.Fatal("failed to find 90-degree Z rotation")
 			}
-			rotOp := director.RotationOp(0, rig.State.Entities[0], rot90)
+			rotOp := director.RotationOp(rig.State, 0, rot90)
 			assertAggregateStep(t, rig, rotOp, wantInit)
 
 			// unplace all 3 entities -> score drops to zero, then revert all 3 back to wantInit
@@ -468,8 +468,8 @@ func TestBuiltInAggregatesZeroAllocs(t *testing.T) {
 			rig.State.SetZones(rig.Zones)
 			rig.State.SetAggregates(unplacedIdx, zoneIdx, bboxIdx)
 
-			shift := director.ShiftOp(0, rig.State.Entities[0], 1, 0, 0)
-			swap := director.SwapOp(0, rig.State.Entities[0], 1, rig.State.Entities[1])
+			shift := director.ShiftOp(rig.State, 0, 1, 0, 0)
+			swap := director.SwapOp(rig.State, 0, 1)
 			assertZeroAllocsShiftAndSwap(t, rig.Director, shift, swap)
 
 			unplace := director.UnplaceOp(rig.State, 0)
@@ -664,11 +664,11 @@ func TestZoneAggregateCustomReducer(t *testing.T) {
 			}
 
 			// moving leader 2 into row-1 creates 2 leaders in row-1 -> 1*ScoreScale Hard
-			intoRow1 := director.TeleportOp(1, rig.State.Entities[1], geometry.Point64{X: 3, Y: 3, Z: 0})
+			intoRow1 := director.TeleportOp(rig.State, 1, geometry.Point64{X: 3, Y: 3, Z: 0})
 			assertAggregateStep(t, rig, intoRow1, director.Score{Hard: 1 * director.ScoreScale})
 
-			shift := director.ShiftOp(0, rig.State.Entities[0], 1, 0, 0)
-			swap := director.SwapOp(0, rig.State.Entities[0], 1, rig.State.Entities[1])
+			shift := director.ShiftOp(rig.State, 0, 1, 0, 0)
+			swap := director.SwapOp(rig.State, 0, 1)
 			assertZeroAllocsShiftAndSwap(t, rig.Director, shift, swap)
 		},
 	})
@@ -705,11 +705,11 @@ func TestBoundingBoxCustomEvaluator(t *testing.T) {
 			}
 
 			// move entity 2 to X=4 -> spanX=6, spanY=5 -> 2*6 + 5 = 17
-			inward := director.TeleportOp(1, rig.State.Entities[1], geometry.Point64{X: 4, Y: 3, Z: 0})
+			inward := director.TeleportOp(rig.State, 1, geometry.Point64{X: 4, Y: 3, Z: 0})
 			assertAggregateStep(t, rig, inward, director.Score{Soft: 17 * director.ScoreScale})
 
-			shift := director.ShiftOp(0, rig.State.Entities[0], 1, 0, 0)
-			swap := director.SwapOp(0, rig.State.Entities[0], 1, rig.State.Entities[1])
+			shift := director.ShiftOp(rig.State, 0, 1, 0, 0)
+			swap := director.SwapOp(rig.State, 0, 1)
 			assertZeroAllocsShiftAndSwap(t, rig.Director, shift, swap)
 		},
 	})

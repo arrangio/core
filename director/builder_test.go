@@ -192,7 +192,7 @@ func TestBuilderAllFourPlans(t *testing.T) {
 	}
 
 	// moving entity 2 into zone-1 triggers count/prop overload and updates distance and bounding box
-	moveIntoZone1 := director.TeleportOp(1, state.Entities[1], geometry.Point64{X: 7, Y: 1, Z: 0})
+	moveIntoZone1 := director.TeleportOp(state, 1, geometry.Point64{X: 7, Y: 1, Z: 0})
 	before := sd.CalculateTotalScore()
 	delta := sd.ApplyMove(moveIntoZone1)
 	after := sd.CalculateTotalScore()
@@ -218,8 +218,8 @@ func TestBuilderAllFourPlans(t *testing.T) {
 	}
 	sd.RevertMove(unplace)
 
-	shift := director.ShiftOp(0, state.Entities[0], 1, 0, 0)
-	swap := director.SwapOp(0, state.Entities[0], 1, state.Entities[1])
+	shift := director.ShiftOp(state, 0, 1, 0, 0)
+	swap := director.SwapOp(state, 0, 1)
 	assertZeroAllocsShiftAndSwap(t, sd, shift, swap)
 }
 
@@ -264,7 +264,7 @@ func TestBuilderSlotPlacement(t *testing.T) {
 		t.Fatalf("AssignOp mismatch: delta=%+v slot0=%d free0=%v free2=%v", delta, state.SlotOf(0), sg.IsFree(0), sg.IsFree(2))
 	}
 
-	swap := director.SwapInState(state, 0, 1)
+	swap := director.SwapOp(state, 0, 1)
 	_ = sd.ApplyMove(swap)
 	if state.SlotOf(0) != 1 || state.SlotOf(1) != 2 {
 		t.Fatalf("SwapInState slots = (%d, %d), want (1, 2)", state.SlotOf(0), state.SlotOf(1))

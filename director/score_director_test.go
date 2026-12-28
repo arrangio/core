@@ -69,10 +69,9 @@ func TestScoreDirector(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e2 := rig.State.Entities[1]
 				initialScore := rig.Director.CalculateTotalScore()
 
-				delta := rig.Director.ApplyMove(director.TeleportOp(1, e2, geometry.Point64{X: 10, Y: 0, Z: 0}))
+				delta := rig.Director.ApplyMove(director.TeleportOp(rig.State, 1, geometry.Point64{X: 10, Y: 0, Z: 0}))
 				newTotalScore := rig.Director.CalculateTotalScore()
 
 				wantDelta := director.Score{Hard: -2 * director.ScoreScale}
@@ -98,10 +97,9 @@ func TestScoreDirector(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e2 := rig.State.Entities[1]
 				initialScore := rig.Director.CalculateTotalScore()
 
-				delta := rig.Director.ApplyMove(director.TeleportOp(1, e2, geometry.Point64{X: 0, Y: 0, Z: 0}))
+				delta := rig.Director.ApplyMove(director.TeleportOp(rig.State, 1, geometry.Point64{X: 0, Y: 0, Z: 0}))
 				newTotalScore := rig.Director.CalculateTotalScore()
 
 				wantDelta := director.Score{Hard: 4 * director.ScoreScale}
@@ -128,10 +126,9 @@ func TestScoreDirector(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e2 := rig.State.Entities[1]
 				initialScore := rig.Director.CalculateTotalScore()
 
-				delta := rig.Director.ApplyMove(director.TeleportOp(1, e2, geometry.Point64{X: 150, Y: 150, Z: 150}))
+				delta := rig.Director.ApplyMove(director.TeleportOp(rig.State, 1, geometry.Point64{X: 150, Y: 150, Z: 150}))
 				newTotalScore := rig.Director.CalculateTotalScore()
 				if delta != (director.Score{}) {
 					t.Errorf("expected zero delta, got %+v", delta)
@@ -155,10 +152,9 @@ func TestScoreDirector(t *testing.T) {
 				},
 			},
 			Run: func(t *testing.T, rig *TestRig) {
-				e2 := rig.State.Entities[0]
 				initialScore := rig.Director.CalculateTotalScore()
 
-				delta := rig.Director.ApplyMove(director.TeleportOp(0, e2, geometry.Point64{X: 10, Y: 0, Z: 0}))
+				delta := rig.Director.ApplyMove(director.TeleportOp(rig.State, 0, geometry.Point64{X: 10, Y: 0, Z: 0}))
 				newTotalScore := rig.Director.CalculateTotalScore()
 
 				wantDelta := director.Score{Hard: -2 * director.ScoreScale}
@@ -277,8 +273,8 @@ func TestScoreDirectorZeroAllocs(t *testing.T) {
 			}
 			sd := director.NewScoreDirector(rig.State)
 
-			shift := director.ShiftOp(0, rig.State.Entities[0], 1, 1, 0)
-			swap := director.SwapOp(0, rig.State.Entities[0], 1, rig.State.Entities[1])
+			shift := director.ShiftOp(rig.State, 0, 1, 1, 0)
+			swap := director.SwapOp(rig.State, 0, 1)
 			assertZeroAllocsShiftAndSwap(t, sd, shift, swap)
 
 			unplace := director.UnplaceOp(rig.State, 1)
@@ -330,8 +326,8 @@ func TestScoreDirectorZeroAllocs(t *testing.T) {
 			}
 			sd := director.NewScoreDirector(rig.State)
 
-			shift := director.ShiftOp(0, rig.State.Entities[0], 1, 1, 0)
-			swap := director.SwapOp(0, rig.State.Entities[0], 1, rig.State.Entities[1])
+			shift := director.ShiftOp(rig.State, 0, 1, 1, 0)
+			swap := director.SwapOp(rig.State, 0, 1)
 			assertZeroAllocsShiftAndSwap(t, sd, shift, swap)
 		},
 	})
@@ -375,7 +371,7 @@ func TestScoreDirectorNavGridMetric(t *testing.T) {
 				t.Fatalf("start Soft = %d, want %d", startScore.Soft, 80*director.ScoreScale)
 			}
 
-			shiftUp := director.ShiftOp(0, rig.State.Entities[0], 0, 10, 0)
+			shiftUp := director.ShiftOp(rig.State, 0, 0, 10, 0)
 			delta := sd.ApplyMove(shiftUp)
 			afterShift := sd.CalculateTotalScore()
 			if delta != afterShift.Sub(startScore) {
@@ -390,7 +386,7 @@ func TestScoreDirectorNavGridMetric(t *testing.T) {
 				t.Errorf("reverted score = %+v, want %+v", reverted, startScore)
 			}
 
-			swap := director.SwapOp(0, rig.State.Entities[0], 1, rig.State.Entities[1])
+			swap := director.SwapOp(rig.State, 0, 1)
 			swapDelta := sd.ApplyMove(swap)
 			afterSwap := sd.CalculateTotalScore()
 			if swapDelta != afterSwap.Sub(startScore) {
@@ -401,7 +397,7 @@ func TestScoreDirectorNavGridMetric(t *testing.T) {
 				t.Errorf("reverted swap score = %+v, want %+v", reverted, startScore)
 			}
 
-			shiftSmall := director.ShiftOp(0, rig.State.Entities[0], 1, 1, 0)
+			shiftSmall := director.ShiftOp(rig.State, 0, 1, 1, 0)
 			assertZeroAllocsShiftAndSwap(t, sd, shiftSmall, swap)
 		},
 	})

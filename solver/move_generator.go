@@ -54,20 +54,20 @@ func NewMoveGenerator(seed int64, min, max geometry.Point64, weights MoveWeights
 	}
 }
 
-func (g *MoveGenerator) GenerateShift(entityIdx int, target *entity.Entity, dx, dy, dz int64) director.MoveOp {
-	return director.ShiftOp(entityIdx, target, dx, dy, dz)
+func (g *MoveGenerator) GenerateShift(state *director.State, entityIdx int, dx, dy, dz int64) director.MoveOp {
+	return director.ShiftOp(state, entityIdx, dx, dy, dz)
 }
 
-func (g *MoveGenerator) GenerateTeleport(entityIdx int, target *entity.Entity, newAnchor geometry.Point64) director.MoveOp {
-	return director.TeleportOp(entityIdx, target, newAnchor)
+func (g *MoveGenerator) GenerateTeleport(state *director.State, entityIdx int, newAnchor geometry.Point64) director.MoveOp {
+	return director.TeleportOp(state, entityIdx, newAnchor)
 }
 
-func (g *MoveGenerator) GenerateRotation(entityIdx int, target *entity.Entity, newRot uint8) director.MoveOp {
-	return director.RotationOp(entityIdx, target, newRot)
+func (g *MoveGenerator) GenerateRotation(state *director.State, entityIdx int, newRot uint8) director.MoveOp {
+	return director.RotationOp(state, entityIdx, newRot)
 }
 
-func (g *MoveGenerator) GenerateSwap(idxA int, a *entity.Entity, idxB int, b *entity.Entity) director.MoveOp {
-	return director.SwapOp(idxA, a, idxB, b)
+func (g *MoveGenerator) GenerateSwap(state *director.State, idxA, idxB int) director.MoveOp {
+	return director.SwapOp(state, idxA, idxB)
 }
 
 func (g *MoveGenerator) NextRandom(state *director.State) (director.MoveOp, bool) {
@@ -123,12 +123,12 @@ func (g *MoveGenerator) nextBoxMove(state *director.State, idxA int, target *ent
 	val -= g.weights.UnplaceWeight
 
 	if val < g.weights.ShiftWeight {
-		return g.shiftedMove(idxA, target, minPt, maxPt, step, hasDomain), true
+		return g.shiftedMove(state, idxA, target, minPt, maxPt, step, hasDomain), true
 	}
 	val -= g.weights.ShiftWeight
 
 	if val < g.weights.TeleportWeight {
-		return g.GenerateTeleport(idxA, target, g.randomPoint(minPt, maxPt, step)), true
+		return g.GenerateTeleport(state, idxA, g.randomPoint(minPt, maxPt, step)), true
 	}
 	val -= g.weights.TeleportWeight
 
@@ -137,10 +137,10 @@ func (g *MoveGenerator) nextBoxMove(state *director.State, idxA int, target *ent
 			avail := target.Def.RotationMask.Without(target.GetRotation())
 			if cnt := avail.Count(); cnt > 0 {
 				newRot, _ := avail.Nth(g.rnd.Intn(cnt))
-				return g.GenerateRotation(idxA, target, newRot), true
+				return g.GenerateRotation(state, idxA, newRot), true
 			}
 		}
-		return g.shiftedMove(idxA, target, minPt, maxPt, step, hasDomain), true
+		return g.shiftedMove(state, idxA, target, minPt, maxPt, step, hasDomain), true
 	}
 
 	n := len(state.Entities)
@@ -161,9 +161,9 @@ func (g *MoveGenerator) nextBoxMove(state *director.State, idxA int, target *ent
 			(bHasDomain && !fitsInDomain(target.State.Anchor, state.Domains[idxB])) {
 			continue
 		}
-		return director.SwapInState(state, idxA, idxB), true
+		return director.SwapOp(state, idxA, idxB), true
 	}
-	return g.shiftedMove(idxA, target, minPt, maxPt, step, hasDomain), true
+	return g.shiftedMove(state, idxA, target, minPt, maxPt, step, hasDomain), true
 }
 
 // `nextSlotMove` picks an O(1) free slot via `AssignOp` or swaps within the same `SlotGroup`
@@ -180,7 +180,7 @@ func (g *MoveGenerator) nextSlotMove(state *director.State, idxA int) (director.
 		if len(sg.Occupants) > 0 {
 			idxB := int(sg.Occupants[g.rnd.Intn(len(sg.Occupants))])
 			if idxB >= 0 && idxB != idxA {
-				return director.SwapInState(state, idxA, idxB), true
+				return director.SwapOp(state, idxA, idxB), true
 			}
 		}
 		return director.MoveOp{}, false
@@ -207,14 +207,14 @@ func (g *MoveGenerator) nextSlotMove(state *director.State, idxA int) (director.
 		}
 		otherDom := state.Domains[idxB]
 		if otherDom.Kind == director.DomainSlots && otherDom.SlotGroup == dom.SlotGroup {
-			return director.SwapInState(state, idxA, idxB), true
+			return director.SwapOp(state, idxA, idxB), true
 		}
 	}
 	return director.MoveOp{}, false
 }
 
 // `shiftedMove` creates a 3D step move aligned and clamped to `DomainBox` when `clamp` is set or axis bounds are non-degenerate
-func (g *MoveGenerator) shiftedMove(idx int, target *entity.Entity, minPt, maxPt, step geometry.Point64, clamp bool) director.MoveOp {
+func (g *MoveGenerator) shiftedMove(state *director.State, idx int, target *entity.Entity, minPt, maxPt, step geometry.Point64, clamp bool) director.MoveOp {
 	dx, dy, dz := g.randomShiftDelta()
 	if g.MultiScaleShift && g.rnd.Intn(2) == 1 {
 		dx *= g.scaleMagnitude(minPt.X, maxPt.X, step.X)
@@ -235,7 +235,7 @@ func (g *MoveGenerator) shiftedMove(idx int, target *entity.Entity, minPt, maxPt
 			dz = stepAxis(cur.Z, dz, minPt.Z, maxPt.Z, step.Z)
 		}
 	}
-	return g.GenerateShift(idx, target, dx, dy, dz)
+	return g.GenerateShift(state, idx, dx, dy, dz)
 }
 
 func (g *MoveGenerator) scaleMagnitude(minV, maxV, step int64) int64 {

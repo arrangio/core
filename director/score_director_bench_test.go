@@ -115,22 +115,22 @@ func BenchmarkApplyMove(b *testing.B) {
 	}
 
 	rigLocal := NewTestRig(b, DirectorTestCase{Entities: entities, Zones: zoneCfgs, Rules: localRules})
-	shiftLocal := director.ShiftOp(0, rigLocal.State.Entities[0], 1, 1, 0)
-	swapLocal := director.SwapOp(0, rigLocal.State.Entities[0], 1, rigLocal.State.Entities[1])
+	shiftLocal := director.ShiftOp(rigLocal.State, 0, 1, 1, 0)
+	swapLocal := director.SwapOp(rigLocal.State, 0, 1)
 	runMoveBench(b, "SingleShift", rigLocal.Director, shiftLocal)
 	runMoveBench(b, "SwapOp", rigLocal.Director, swapLocal)
 
 	rigCSR := NewTestRig(b, DirectorTestCase{Entities: entities})
 	sdCSR := attachBenchRelational(b, rigCSR.State, gridSide, nil)
-	shiftCSR := director.ShiftOp(0, rigCSR.State.Entities[0], 1, 1, 0)
-	swapCSR := director.SwapOp(0, rigCSR.State.Entities[0], 1, rigCSR.State.Entities[1])
+	shiftCSR := director.ShiftOp(rigCSR.State, 0, 1, 1, 0)
+	swapCSR := director.SwapOp(rigCSR.State, 0, 1)
 	runMoveBench(b, "SingleShift_CSROnly", sdCSR, shiftCSR)
 	runMoveBench(b, "Swap_CSROnly", sdCSR, swapCSR)
 
 	rigBoth := NewTestRig(b, DirectorTestCase{Entities: entities, Zones: zoneCfgs, Rules: localRules})
 	sdBoth := attachBenchRelational(b, rigBoth.State, gridSide, nil)
-	shiftBoth := director.ShiftOp(0, rigBoth.State.Entities[0], 1, 1, 0)
-	swapBoth := director.SwapOp(0, rigBoth.State.Entities[0], 1, rigBoth.State.Entities[1])
+	shiftBoth := director.ShiftOp(rigBoth.State, 0, 1, 1, 0)
+	swapBoth := director.SwapOp(rigBoth.State, 0, 1)
 	runMoveBench(b, "SingleShift_LocalAndCSR", sdBoth, shiftBoth)
 	runMoveBench(b, "Swap_LocalAndCSR", sdBoth, swapBoth)
 
@@ -147,8 +147,8 @@ func BenchmarkApplyMove(b *testing.B) {
 	}
 	rigNav := NewTestRig(b, DirectorTestCase{Entities: entities})
 	sdNav := attachBenchRelational(b, rigNav.State, gridSide, nav)
-	shiftNav := director.ShiftOp(0, rigNav.State.Entities[0], 1, 1, 0)
-	swapNav := director.SwapOp(0, rigNav.State.Entities[0], 1, rigNav.State.Entities[1])
+	shiftNav := director.ShiftOp(rigNav.State, 0, 1, 1, 0)
+	swapNav := director.SwapOp(rigNav.State, 0, 1)
 	runMoveBench(b, "SingleShift_NavGrid", sdNav, shiftNav)
 	runMoveBench(b, "Swap_NavGrid", sdNav, swapNav)
 }
@@ -216,8 +216,8 @@ func BenchmarkApplyMoveAllPlans(b *testing.B) {
 		b.Fatalf("allBuilder.Build failed: %v", err)
 	}
 	sdAll := director.NewScoreDirector(allState)
-	shiftAll := director.ShiftOp(0, allState.Entities[0], 1, 1, 0)
-	swapAll := director.SwapOp(0, allState.Entities[0], 1, allState.Entities[1])
+	shiftAll := director.ShiftOp(allState, 0, 1, 1, 0)
+	swapAll := director.SwapOp(allState, 0, 1)
 	runMoveBench(b, "SingleShift", sdAll, shiftAll)
 	runMoveBench(b, "SwapOp", sdAll, swapAll)
 }

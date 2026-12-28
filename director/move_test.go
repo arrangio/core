@@ -28,7 +28,7 @@ func TestMoves(t *testing.T) {
 				initialScore := rig.Director.CalculateTotalScore()
 				oldAnchor := e2.State.Anchor
 
-				move := director.ShiftOp(1, e2, 9, -1, -1)
+				move := director.ShiftOp(rig.State, 1, 9, -1, -1)
 				delta := rig.Director.ApplyMove(move)
 				wantDelta := director.Score{Hard: -2 * director.ScoreScale}
 				if delta != wantDelta {
@@ -71,7 +71,7 @@ func TestMoves(t *testing.T) {
 				oldAnchor := e2.State.Anchor
 				newAnchor := geometry.Point64{X: 100, Y: 100, Z: 100}
 
-				move := director.TeleportOp(1, e2, newAnchor)
+				move := director.TeleportOp(rig.State, 1, newAnchor)
 				delta := rig.Director.ApplyMove(move)
 				wantDelta := director.Score{Hard: -2 * director.ScoreScale}
 				if delta != wantDelta {
@@ -113,7 +113,7 @@ func TestMoves(t *testing.T) {
 				oldRot := e1.State.Rotation
 				newRot := uint8(2)
 
-				move := director.RotationOp(0, e1, newRot)
+				move := director.RotationOp(rig.State, 0, newRot)
 				delta := rig.Director.ApplyMove(move)
 				if e1.State.Rotation != newRot {
 					t.Errorf("expected rotation %d, got %d", newRot, e1.State.Rotation)
@@ -145,7 +145,7 @@ func TestMoves(t *testing.T) {
 				origMin, _ := e1.WorldBounds()
 
 				for newRot := uint8(1); newRot < 24; newRot++ {
-					move := director.RotationOp(0, e1, newRot)
+					move := director.RotationOp(rig.State, 0, newRot)
 					rig.Director.ApplyMove(move)
 
 					gotMin, _ := e1.WorldBounds()
@@ -179,7 +179,7 @@ func TestMoves(t *testing.T) {
 				p0 := director.PoseOf(rig.Entities[0])
 				p2 := director.PoseOf(rig.Entities[2])
 
-				swap := director.SwapOp(0, rig.Entities[0], 2, rig.Entities[2])
+				swap := director.SwapOp(rig.State, 0, 2)
 				delta := rig.Director.ApplyMove(swap)
 				newTotal := rig.Director.CalculateTotalScore()
 				if delta != newTotal.Sub(initialScore) {
