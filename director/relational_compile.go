@@ -23,6 +23,7 @@ type RelationalSpecs struct {
 // `relCompiler` holds temporary tables used only during one `CompileRelational` call
 type relCompiler struct {
 	all           []*entity.Entity
+	numMovable    int
 	idToIdx       map[uint64]uint32
 	maxTerms      int
 	terms         []RelTerm
@@ -52,6 +53,7 @@ func CompileRelational(state *State, specs RelationalSpecs) (*RelationalPlan, er
 
 	c := &relCompiler{
 		all:         state.AllEntities,
+		numMovable:  len(state.Entities),
 		idToIdx:     idToIdx,
 		maxTerms:    maxTerms,
 		metricCache: make(map[any]uint16),
@@ -78,7 +80,7 @@ func CompileRelational(state *State, specs RelationalSpecs) (*RelationalPlan, er
 	}
 
 	for i, rule := range specs.PairRules {
-		if rule.Eval == nil {
+		if rule.Eval == nil || isTypedNil(rule.Eval) {
 			return nil, fmt.Errorf("pair rule %d: pair evaluator cannot be nil", i)
 		}
 		if err := validateWeight(rule.Weight); err != nil {
@@ -182,6 +184,10 @@ func (c *relCompiler) expand(from, to rules.Selector, ordered bool, tmpl RelTerm
 			if a == b {
 				continue
 			}
+			// skip static-static pairs during selector expansion so they do not fill the term budget
+			if int(a) >= c.numMovable && int(b) >= c.numMovable {
+				continue
+			}
 			ta, tb := a, b
 			if !ordered && ta > tb {
 				ta, tb = tb, ta
@@ -210,13 +216,16 @@ func (c *relCompiler) registerMetric(m geometry.Metric) (uint16, error) {
 	case geometry.LInfMetric, *geometry.LInfMetric:
 		return metricLInf, nil
 	default:
+		if isTypedNil(m) {
+			return 0, fmt.Errorf("metric cannot be nil")
+		}
 		return intern(&c.customMetrics, c.metricCache, metricCustomBase, m)
 	}
 }
 
 // `intern` stores a custom entry `v` in `items` and reuses its index via `cache` when `v` is comparable
 func intern[T any](items *[]T, cache map[any]uint16, base uint16, v T) (uint16, error) {
-	comparable := reflect.TypeOf(v).Comparable()
+	comparable := reflect.ValueOf(v).Comparable()
 	if comparable {
 		if id, ok := cache[v]; ok {
 			return id, nil
