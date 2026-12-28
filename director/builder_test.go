@@ -41,9 +41,9 @@ func TestBuilderValidationErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "zero cell size",
+			name: "negative cell size",
 			build: func() (*director.State, error) {
-				return director.NewBuilder(wMin, wMax, 0).Build()
+				return director.NewBuilder(wMin, wMax, -1).Build()
 			},
 		},
 		{
@@ -99,7 +99,7 @@ func TestBuilderValidationErrors(t *testing.T) {
 			build: func() (*director.State, error) {
 				return director.NewBuilder(wMin, wMax, 8).
 					AddEntities(newEnt(10, true)).
-					SetDomain(10, director.PlacementDomain{Kind: director.DomainBox, Min: wMin, Max: wMax, Step: geometry.Point64{X: 1, Y: 1, Z: 1}}).
+					SetDomain(10, director.PlacementDomain{Kind: director.DomainBox, Min: wMin, Max: geometry.Point64{X: wMax.X - 1, Y: wMax.Y - 1, Z: wMax.Z - 1}, Step: geometry.Point64{X: 1, Y: 1, Z: 1}}).
 					Build()
 			},
 		},
@@ -249,8 +249,12 @@ func TestBuilderSlotPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build failed: %v", err)
 	}
-	if sg.FreeCount() != 1 || state.SlotOf(0) != 0 || state.SlotOf(1) != 1 {
-		t.Fatalf("unexpected initial slots: free=%d slot0=%d slot1=%d", sg.FreeCount(), state.SlotOf(0), state.SlotOf(1))
+	builtSG := state.SlotGroups[sgIdx]
+	if sg.FreeCount() != 3 {
+		t.Fatalf("input SlotGroup mutated: free=%d, want 3", sg.FreeCount())
+	}
+	if builtSG.FreeCount() != 1 || state.SlotOf(0) != 0 || state.SlotOf(1) != 1 {
+		t.Fatalf("unexpected initial slots: free=%d slot0=%d slot1=%d", builtSG.FreeCount(), state.SlotOf(0), state.SlotOf(1))
 	}
 
 	sd := director.NewScoreDirector(state)
@@ -260,27 +264,27 @@ func TestBuilderSlotPlacement(t *testing.T) {
 
 	assign := director.AssignOp(state, 0, 2)
 	delta := sd.ApplyMove(assign)
-	if delta != (director.Score{}) || state.SlotOf(0) != 2 || !sg.IsFree(0) || sg.IsFree(2) {
-		t.Fatalf("AssignOp mismatch: delta=%+v slot0=%d free0=%v free2=%v", delta, state.SlotOf(0), sg.IsFree(0), sg.IsFree(2))
+	if delta != (director.Score{}) || state.SlotOf(0) != 2 || !builtSG.IsFree(0) || builtSG.IsFree(2) {
+		t.Fatalf("AssignOp mismatch: delta=%+v slot0=%d free0=%v free2=%v", delta, state.SlotOf(0), builtSG.IsFree(0), builtSG.IsFree(2))
 	}
 
 	swap := director.SwapOp(state, 0, 1)
 	_ = sd.ApplyMove(swap)
 	if state.SlotOf(0) != 1 || state.SlotOf(1) != 2 {
-		t.Fatalf("SwapInState slots = (%d, %d), want (1, 2)", state.SlotOf(0), state.SlotOf(1))
+		t.Fatalf("SwapOp slots = (%d, %d), want (1, 2)", state.SlotOf(0), state.SlotOf(1))
 	}
 
 	unplace := director.UnplaceOp(state, 0)
 	_ = sd.ApplyMove(unplace)
-	if !sg.IsFree(1) || sg.FreeCount() != 2 || sd.CalculateTotalScore().Hard != 50*director.ScoreScale {
-		t.Fatalf("after UnplaceOp: free=%d score=%+v", sg.FreeCount(), sd.CalculateTotalScore())
+	if !builtSG.IsFree(1) || builtSG.FreeCount() != 2 || sd.CalculateTotalScore().Hard != 50*director.ScoreScale {
+		t.Fatalf("after UnplaceOp: free=%d score=%+v", builtSG.FreeCount(), sd.CalculateTotalScore())
 	}
 
 	sd.RevertMove(unplace)
 	sd.RevertMove(swap)
 	sd.RevertMove(assign)
-	if state.SlotOf(0) != 0 || state.SlotOf(1) != 1 || sg.FreeCount() != 1 {
-		t.Fatalf("after full revert: slot0=%d slot1=%d free=%d", state.SlotOf(0), state.SlotOf(1), sg.FreeCount())
+	if state.SlotOf(0) != 0 || state.SlotOf(1) != 1 || builtSG.FreeCount() != 1 {
+		t.Fatalf("after full revert: slot0=%d slot1=%d free=%d", state.SlotOf(0), state.SlotOf(1), builtSG.FreeCount())
 	}
 }
 

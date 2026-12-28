@@ -77,6 +77,7 @@ func TestNextSlotMoveUnplacedWhenFullSwaps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build failed: %v", err)
 	}
+	sg = state.SlotGroups[sgIdx]
 	sd := director.NewScoreDirector(state)
 	beforeScore := sd.CalculateTotalScore()
 	beforePoses := [3]director.Pose{state.PoseOf(0), state.PoseOf(1), state.PoseOf(2)}

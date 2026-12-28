@@ -29,7 +29,7 @@ func buildBoxScene(t testing.TB, count int, placed bool) (*director.State, *dire
 		b.SetDomain(e.ID, director.PlacementDomain{
 			Kind: director.DomainBox,
 			Min:  geometry.Point64{X: 0, Y: 0, Z: 0},
-			Max:  geometry.Point64{X: 100, Y: 100, Z: 100},
+			Max:  geometry.Point64{X: 99, Y: 99, Z: 99},
 			Step: geometry.Point64{X: 1, Y: 1, Z: 1},
 		})
 	}
@@ -223,7 +223,7 @@ func TestLocalSearchLargeScale(t *testing.T) {
 		b.SetDomain(e.ID, director.PlacementDomain{
 			Kind: director.DomainBox,
 			Min:  geometry.Point64{X: 0, Y: 0, Z: 0},
-			Max:  geometry.Point64{X: 500, Y: 500, Z: 100},
+			Max:  geometry.Point64{X: 499, Y: 499, Z: 99},
 			Step: geometry.Point64{X: 1, Y: 1, Z: 1},
 		})
 	}

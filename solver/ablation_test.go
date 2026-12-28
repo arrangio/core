@@ -237,7 +237,7 @@ func buildKnapsackScene(seed int64, rotMask geometry.RotationMask, randomInit bo
 		b.SetDomain(e.ID, director.PlacementDomain{
 			Kind: director.DomainBox,
 			Min:  geometry.Point64{X: 0, Y: 0, Z: 0},
-			Max:  geometry.Point64{X: contX, Y: contY, Z: contZ},
+			Max:  geometry.Point64{X: contX - 1, Y: contY - 1, Z: contZ - 1},
 			Step: geometry.Point64{X: 1, Y: 1, Z: 1},
 		})
 		totalVol += tp.vol
@@ -441,7 +441,7 @@ func buildStripScene(seed int64, randomInit bool) (*director.State, *director.Sc
 		b.SetDomain(e.ID, director.PlacementDomain{
 			Kind: director.DomainBox,
 			Min:  geometry.Point64{X: 0, Y: 0, Z: 0},
-			Max:  geometry.Point64{X: 300, Y: 100, Z: 100},
+			Max:  geometry.Point64{X: 299, Y: 99, Z: 99},
 			Step: geometry.Point64{X: 1, Y: 1, Z: 1},
 		})
 	}
@@ -606,7 +606,7 @@ func buildMultiBinScene(seed int64, randomInit bool) (*director.State, *director
 		b.SetDomain(e.ID, director.PlacementDomain{
 			Kind: director.DomainBox,
 			Min:  geometry.Point64{X: 0, Y: 0, Z: 0},
-			Max:  geometry.Point64{X: worldX, Y: binSize, Z: binSize},
+			Max:  geometry.Point64{X: worldX - 1, Y: binSize - 1, Z: binSize - 1},
 			Step: geometry.Point64{X: 1, Y: 1, Z: 1},
 		})
 	}
@@ -1088,7 +1088,7 @@ func buildObstacleLayoutScene(seed int64, metric geometry.Metric, randomInit boo
 		b.SetDomain(e.ID, director.PlacementDomain{
 			Kind: director.DomainBox,
 			Min:  geometry.Point64{X: 0, Y: 0, Z: 0},
-			Max:  geometry.Point64{X: wX, Y: wY, Z: 0},
+			Max:  geometry.Point64{X: wX - 1, Y: wY - 1, Z: 0},
 			Step: geometry.Point64{X: 1, Y: 1, Z: 1},
 		})
 	}
@@ -1308,7 +1308,7 @@ func buildMixedHybridScene(seed int64, randomInit bool) (*director.State, *direc
 		b.SetDomain(e.ID, director.PlacementDomain{
 			Kind: director.DomainBox,
 			Min:  geometry.Point64{X: 70, Y: 0, Z: 0},
-			Max:  geometry.Point64{X: wX, Y: wY, Z: wZ},
+			Max:  geometry.Point64{X: wX - 1, Y: wY - 1, Z: wZ - 1},
 			Step: geometry.Point64{X: 1, Y: 1, Z: 1},
 		})
 	}
@@ -1475,7 +1475,7 @@ func buildOrientedZStackScene(seed int64, randomInit bool) (*director.State, *di
 		b.SetDomain(e.ID, director.PlacementDomain{
 			Kind: director.DomainBox,
 			Min:  geometry.Point64{X: 0, Y: 0, Z: 0},
-			Max:  geometry.Point64{X: wX, Y: wY, Z: wZ},
+			Max:  geometry.Point64{X: wX - 1, Y: wY - 1, Z: wZ - 1},
 			Step: geometry.Point64{X: 1, Y: 1, Z: 1},
 		})
 	}

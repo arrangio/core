@@ -1,10 +1,12 @@
 package director
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/bits"
 	"reflect"
+	"slices"
 
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
@@ -66,8 +68,12 @@ func (b *Builder) AddZones(z ...*zones.Zone) *Builder {
 // `AddSlotGroup` registers a discrete `SlotGroup` and returns its `SlotGroup` index
 func (b *Builder) AddSlotGroup(group *SlotGroup) uint16 {
 	idx := len(b.slotGroups)
+	if idx > math.MaxUint16 {
+		b.errs = append(b.errs, fmt.Errorf("slot group count exceeds uint16 limit"))
+		return 0
+	}
 	b.slotGroups = append(b.slotGroups, group)
-	return uint16(idx) // #nosec G115 -- slot group count fits in uint16
+	return uint16(idx) // #nosec G115 -- slot group count checked <= math.MaxUint16 above
 }
 
 // `SetDomain` sets the allowed `PlacementDomain` for the movable entity with `entityID`
@@ -105,6 +111,10 @@ func (b *Builder) MaxExpandedTerms(limit int) *Builder {
 
 // `AddAggregate` attaches a custom `StatefulIndex` directly to the built state
 func (b *Builder) AddAggregate(idx StatefulIndex) *Builder {
+	if idx == nil || isTypedNil(idx) {
+		b.errs = append(b.errs, fmt.Errorf("aggregate cannot be nil"))
+		return b
+	}
 	b.customAggregates = append(b.customAggregates, idx)
 	return b
 }
@@ -162,11 +172,17 @@ func (b *Builder) addRule(rule any, isHard bool, weight float64) *Builder {
 	case rules.ZoneLoadRule:
 		r.IsHard = isHard
 		r.Weight = weight
+		if !isHard && r.ActiveWeight == 0 {
+			r.ActiveWeight = weight
+		}
 		b.zoneLoadRules = append(b.zoneLoadRules, r)
 	case *rules.ZoneLoadRule:
 		cp := *r
 		cp.IsHard = isHard
 		cp.Weight = weight
+		if !isHard && cp.ActiveWeight == 0 {
+			cp.ActiveWeight = weight
+		}
 		b.zoneLoadRules = append(b.zoneLoadRules, cp)
 	case rules.BoundingBoxRule:
 		r.IsHard = isHard
@@ -191,18 +207,26 @@ func isTypedNil(v any) bool {
 // `Build` validates all inputs, builds spatial grids, compiles plans, and returns the ready `State`
 func (b *Builder) Build() (*State, error) {
 	if len(b.errs) > 0 {
-		return nil, b.errs[0]
+		return nil, errors.Join(b.errs...)
+	}
+	if b.maxExpandedTerms < 0 {
+		return nil, fmt.Errorf("max expanded terms %d cannot be negative", b.maxExpandedTerms)
 	}
 	if b.worldMin.X >= b.worldMax.X || b.worldMin.Y >= b.worldMax.Y || b.worldMin.Z >= b.worldMax.Z {
 		return nil, fmt.Errorf("invalid world bounds [%+v, %+v)", b.worldMin, b.worldMax)
 	}
-	shiftBits, err := cellShiftForSize(b.cellSize)
+	shiftBits, err := cellShiftForSize(b.cellSize, b.entities)
 	if err != nil {
 		return nil, err
 	}
 	for i, sg := range b.slotGroups {
 		if sg == nil {
 			return nil, fmt.Errorf("slot group %d cannot be nil", i)
+		}
+		for j, sl := range sg.Slots {
+			if !containsPoint(b.worldMin, b.worldMax, sl.Anchor) {
+				return nil, fmt.Errorf("slot %d in group %d anchor %+v out of world bounds [%+v, %+v)", j, i, sl.Anchor, b.worldMin, b.worldMax)
+			}
 		}
 	}
 
@@ -242,8 +266,24 @@ func (b *Builder) Build() (*State, error) {
 		if _, ok := movableByID[id]; !ok {
 			return nil, fmt.Errorf("SetDomain target %d is not a movable entity", id)
 		}
-		if dom.Kind == DomainSlots && int(dom.SlotGroup) >= len(b.slotGroups) {
-			return nil, fmt.Errorf("entity %d references missing slot group %d", id, dom.SlotGroup)
+		switch dom.Kind {
+		case DomainBox:
+			if dom.Min.X > dom.Max.X || dom.Min.Y > dom.Max.Y || dom.Min.Z > dom.Max.Z {
+				return nil, fmt.Errorf("entity %d has invalid domain box bounds [%+v, %+v]", id, dom.Min, dom.Max)
+			}
+			if dom.Step.X < 0 || dom.Step.Y < 0 || dom.Step.Z < 0 {
+				return nil, fmt.Errorf("entity %d has negative domain step %+v", id, dom.Step)
+			}
+			if dom.Min.X < b.worldMin.X || dom.Min.Y < b.worldMin.Y || dom.Min.Z < b.worldMin.Z ||
+				dom.Max.X >= b.worldMax.X || dom.Max.Y >= b.worldMax.Y || dom.Max.Z >= b.worldMax.Z {
+				return nil, fmt.Errorf("entity %d domain box [%+v, %+v] out of world bounds [%+v, %+v)", id, dom.Min, dom.Max, b.worldMin, b.worldMax)
+			}
+		case DomainSlots:
+			if int(dom.SlotGroup) >= len(b.slotGroups) {
+				return nil, fmt.Errorf("entity %d references missing slot group %d", id, dom.SlotGroup)
+			}
+		default:
+			return nil, fmt.Errorf("invalid placement domain kind %d for entity %d", dom.Kind, id)
 		}
 	}
 
@@ -252,7 +292,13 @@ func (b *Builder) Build() (*State, error) {
 		if _, ok := movableByID[id]; !ok {
 			return nil, fmt.Errorf("SetEntitySlot target %d is not a movable entity", id)
 		}
-		if !cfg.placed || cfg.slot == NoSlot {
+		if !cfg.placed {
+			if cfg.slot != NoSlot {
+				return nil, fmt.Errorf("entity %d cannot set slot %d when placed is false", id, cfg.slot)
+			}
+			continue
+		}
+		if cfg.slot == NoSlot {
 			continue
 		}
 		dom, hasDom := b.domainsByID[id]
@@ -263,14 +309,16 @@ func (b *Builder) Build() (*State, error) {
 		if cfg.slot < 0 || int(cfg.slot) >= len(sg.Slots) {
 			return nil, fmt.Errorf("entity %d slot %d out of range [0, %d)", id, cfg.slot, len(sg.Slots))
 		}
-		if !sg.IsFree(cfg.slot) {
-			return nil, fmt.Errorf("entity %d slot %d in group %d is already occupied", id, cfg.slot, dom.SlotGroup)
-		}
 		key := uint64(dom.SlotGroup)<<32 | uint64(uint32(cfg.slot)) // #nosec G115 -- cfg.slot >= 0 checked above
 		if prevID, dup := usedSlots[key]; dup {
 			return nil, fmt.Errorf("slot %d in group %d assigned to both entity %d and %d", cfg.slot, dom.SlotGroup, prevID, id)
 		}
 		usedSlots[key] = id
+	}
+
+	clonedGroups := make([]*SlotGroup, len(b.slotGroups))
+	for i, sg := range b.slotGroups {
+		clonedGroups[i] = NewSlotGroup(slices.Clone(sg.Slots))
 	}
 
 	eCap := len(b.entities) * 8
@@ -315,7 +363,7 @@ func (b *Builder) Build() (*State, error) {
 		e.State.Placed = true
 		if cfg.slot != NoSlot {
 			dom := b.domainsByID[id]
-			e.State.Anchor = b.slotGroups[dom.SlotGroup].Slots[cfg.slot].Anchor
+			e.State.Anchor = clonedGroups[dom.SlotGroup].Slots[cfg.slot].Anchor
 		}
 	}
 
@@ -328,25 +376,36 @@ func (b *Builder) Build() (*State, error) {
 		}
 	}
 
-	state := NewState(eGrid, zGrid, b.entities, b.boundRules)
-	state.SetZones(b.zones)
+	state := NewState(eGrid, zGrid, b.entities, slices.Clone(b.boundRules))
+	state.SetZones(slices.Clone(b.zones))
 
-	if len(b.domainsByID) > 0 || len(b.slotGroups) > 0 {
+	if len(b.domainsByID) > 0 || len(clonedGroups) > 0 {
 		domains := make([]PlacementDomain, len(state.Entities))
 		defaultDom := PlacementDomain{
 			Kind: DomainBox,
 			Min:  b.worldMin,
-			Max:  b.worldMax,
+			Max:  geometry.Point64{X: b.worldMax.X - 1, Y: b.worldMax.Y - 1, Z: b.worldMax.Z - 1},
 			Step: geometry.Point64{X: 1, Y: 1, Z: 1},
 		}
 		for i, e := range state.Entities {
 			if dom, ok := b.domainsByID[e.ID]; ok {
+				if dom.Kind == DomainBox {
+					if dom.Step.X == 0 {
+						dom.Step.X = 1
+					}
+					if dom.Step.Y == 0 {
+						dom.Step.Y = 1
+					}
+					if dom.Step.Z == 0 {
+						dom.Step.Z = 1
+					}
+				}
 				domains[i] = dom
 			} else {
 				domains[i] = defaultDom
 			}
 		}
-		state.SetPlacement(domains, b.slotGroups)
+		state.SetPlacement(domains, clonedGroups)
 	}
 
 	if len(b.initialSlots) > 0 {
@@ -409,17 +468,52 @@ func (b *Builder) buildAggregates() ([]StatefulIndex, error) {
 		}
 		aggs = append(aggs, idx)
 	}
-	aggs = append(aggs, b.customAggregates...)
+	for _, idx := range b.customAggregates {
+		aggs = append(aggs, idx.Clone())
+	}
 	return aggs, nil
 }
 
-func cellShiftForSize(cellSize int64) (uint8, error) {
-	if cellSize <= 0 {
-		return 0, fmt.Errorf("cell size %d must be > 0", cellSize)
+func cellShiftForSize(cellSize int64, entities []*entity.Entity) (uint8, error) {
+	if cellSize < 0 {
+		return 0, fmt.Errorf("cell size %d cannot be negative", cellSize)
+	}
+	if cellSize == 0 {
+		cellSize = autoCellSize(entities)
 	}
 	shift := bits.Len64(uint64(cellSize - 1))
 	if shift > 30 {
 		return 0, fmt.Errorf("cell size %d is too large", cellSize)
 	}
 	return uint8(shift), nil // #nosec G115 -- bounded <= 30 above
+}
+
+func autoCellSize(entities []*entity.Entity) int64 {
+	if len(entities) == 0 {
+		return 16
+	}
+	dims := make([]int64, 0, len(entities))
+	for _, e := range entities {
+		if e == nil || e.Def == nil || e.State == nil {
+			continue
+		}
+		minB, maxB := e.BoundsAt(geometry.Point64{}, e.GetRotation())
+		d := max(maxB.X-minB.X, maxB.Y-minB.Y, maxB.Z-minB.Z)
+		if d > 0 {
+			dims = append(dims, d)
+		}
+	}
+	if len(dims) == 0 {
+		return 16
+	}
+	slices.Sort(dims)
+	median := dims[len(dims)/2]
+	if median <= 16 {
+		return 16
+	}
+	shift := bits.Len64(uint64(median - 1))
+	if shift > 30 {
+		shift = 30
+	}
+	return int64(1) << shift
 }
