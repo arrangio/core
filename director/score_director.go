@@ -69,6 +69,7 @@ func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 	hasAgg := len(sd.State.Aggregates) > 0
 
 	if !hasLocal && !hasRel {
+		sd.affectedBuffer = sd.affectedBuffer[:0]
 		oldScore := sd.evalUnary(edits)
 		if hasAgg {
 			oldScore = oldScore.Add(sd.evalAggregates())
@@ -137,6 +138,11 @@ func (sd *ScoreDirector) ApplyMove(m MoveOp) Score {
 	}
 
 	return newScore.Sub(oldScore)
+}
+
+// `LastAffected` returns the deduplicated movable entities touched by the last `ApplyMove` local query
+func (sd *ScoreDirector) LastAffected() []*entity.Entity {
+	return sd.affectedBuffer
 }
 
 // `RevertMove` restores all entities touched by `m` back to their `Before` poses

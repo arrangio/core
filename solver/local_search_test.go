@@ -444,3 +444,105 @@ func TestPoseCheckpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestActiveSetTracksNeighbors(t *testing.T) {
+	t.Run("local spatial collision", func(t *testing.T) {
+		b := director.NewBuilder(
+			geometry.Point64{X: 0, Y: 0, Z: 0},
+			geometry.Point64{X: 100, Y: 100, Z: 100},
+			16,
+		)
+		def := entity.NewEntityDef(false, geometry.RotNone, nil, geometry.Box{W: 10, H: 10, D: 10}, nil)
+		e0 := entity.NewEntity(def, 1, tags.NewMask(), geometry.Point64{X: 0, Y: 0, Z: 0})
+		e1 := entity.NewEntity(def, 2, tags.NewMask(), geometry.Point64{X: 20, Y: 0, Z: 0})
+		e2 := entity.NewEntity(def, 3, tags.NewMask(), geometry.Point64{X: 60, Y: 0, Z: 0})
+		e3 := entity.NewEntity(def, 4, tags.NewMask(), geometry.Point64{X: 62, Y: 0, Z: 0}) // keeps global state infeasible
+		e0.State.Placed, e1.State.Placed, e2.State.Placed, e3.State.Placed = true, true, true, true
+		b.AddEntities(e0, e1, e2, e3)
+		b.AddHardRule(&rules.NoCollisionRule{
+			Target:   rules.Selector{MatchAny: true},
+			Obstacle: rules.Selector{MatchAny: true},
+		})
+		s, err := b.Build()
+		if err != nil {
+			t.Fatalf("build failed: %v", err)
+		}
+		sd := director.NewScoreDirector(s)
+		ls := NewLocalSearchSolver(sd, DefaultLocalSearchConfig())
+		score := sd.CalculateTotalScore()
+		ls.rebuildActive()
+		if ls.active.pos[1] >= 0 {
+			t.Fatalf("expected entity 1 to start feasible and inactive")
+		}
+
+		// move entity 0 into collision with entity 1
+		mIn := director.TeleportOp(s, 0, geometry.Point64{X: 18, Y: 0, Z: 0})
+		score = score.Add(sd.ApplyMove(mIn))
+		ls.updateActive(score, mIn)
+		if ls.active.pos[0] < 0 || ls.active.pos[1] < 0 {
+			t.Fatalf("expected both entity 0 and neighbor 1 in active set, pos=%v", ls.active.pos)
+		}
+
+		// move entity 0 back away from entity 1
+		mOut := director.TeleportOp(s, 0, geometry.Point64{X: 0, Y: 0, Z: 0})
+		score = score.Add(sd.ApplyMove(mOut))
+		ls.updateActive(score, mOut)
+		if ls.active.pos[0] >= 0 || ls.active.pos[1] >= 0 {
+			t.Fatalf("expected both entity 0 and neighbor 1 removed from active set, pos=%v", ls.active.pos)
+		}
+	})
+
+	t.Run("relational hard distance", func(t *testing.T) {
+		b := director.NewBuilder(
+			geometry.Point64{X: 0, Y: 0, Z: 0},
+			geometry.Point64{X: 200, Y: 50, Z: 50},
+			16,
+		)
+		def := entity.NewEntityDef(false, geometry.RotNone, nil, geometry.Box{W: 4, H: 4, D: 4}, nil)
+		e0 := entity.NewEntity(def, 1, tags.NewMask(), geometry.Point64{X: 0, Y: 0, Z: 0})
+		e1 := entity.NewEntity(def, 2, tags.NewMask(), geometry.Point64{X: 5, Y: 0, Z: 0})
+		e2 := entity.NewEntity(def, 3, tags.NewMask(), geometry.Point64{X: 100, Y: 0, Z: 0})
+		e3 := entity.NewEntity(def, 4, tags.NewMask(), geometry.Point64{X: 150, Y: 0, Z: 0})
+		e0.State.Placed, e1.State.Placed, e2.State.Placed, e3.State.Placed = true, true, true, true
+		b.AddEntities(e0, e1, e2, e3)
+		b.AddHardRule(&rules.DistanceRule{
+			From:   rules.ByID(1),
+			To:     rules.ByID(2),
+			Bounds: rules.BandBounds(0, 10),
+			Metric: geometry.L1Metric{},
+		})
+		b.AddHardRule(&rules.DistanceRule{
+			From:   rules.ByID(3),
+			To:     rules.ByID(4),
+			Bounds: rules.BandBounds(0, 10),
+			Metric: geometry.L1Metric{},
+		})
+		s, err := b.Build()
+		if err != nil {
+			t.Fatalf("build failed: %v", err)
+		}
+		sd := director.NewScoreDirector(s)
+		ls := NewLocalSearchSolver(sd, DefaultLocalSearchConfig())
+		score := sd.CalculateTotalScore()
+		ls.rebuildActive()
+		if ls.active.pos[0] >= 0 || ls.active.pos[1] >= 0 {
+			t.Fatalf("expected pair (0,1) to start inactive, pos=%v", ls.active.pos)
+		}
+
+		// pull entity 0 far away from entity 1
+		mFar := director.TeleportOp(s, 0, geometry.Point64{X: 40, Y: 0, Z: 0})
+		score = score.Add(sd.ApplyMove(mFar))
+		ls.updateActive(score, mFar)
+		if ls.active.pos[0] < 0 || ls.active.pos[1] < 0 {
+			t.Fatalf("expected pair (0,1) added to active set, pos=%v", ls.active.pos)
+		}
+
+		// return entity 0 close to entity 1
+		mNear := director.TeleportOp(s, 0, geometry.Point64{X: 0, Y: 0, Z: 0})
+		score = score.Add(sd.ApplyMove(mNear))
+		ls.updateActive(score, mNear)
+		if ls.active.pos[0] >= 0 || ls.active.pos[1] >= 0 {
+			t.Fatalf("expected pair (0,1) removed from active set, pos=%v", ls.active.pos)
+		}
+	})
+}

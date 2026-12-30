@@ -143,8 +143,9 @@ type LocalSearchSolver struct {
 	rnd *rand.Rand
 	mg  *MoveGenerator
 
-	best   poseCheckpoint
-	active activeSet
+	best    poseCheckpoint
+	active  activeSet
+	idToIdx map[uint64]int
 
 	lnsCP      poseCheckpoint
 	lnsPicked  []bool
@@ -172,6 +173,12 @@ func NewLocalSearchSolver(sd *director.ScoreDirector, cfg LocalSearchConfig) *Lo
 		mg:     mg,
 		best:   newPoseCheckpoint(n),
 		active: newActiveSet(n),
+	}
+	if len(sd.State.LocalSpatialRules) > 0 && n > 0 {
+		ls.idToIdx = make(map[uint64]int, n)
+		for i, e := range sd.State.Entities {
+			ls.idToIdx[e.ID] = i
+		}
 	}
 	if cfg.EnableLNS {
 		ls.lnsCP = newPoseCheckpoint(n)
@@ -383,7 +390,7 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 				ls.best.recordMove(m)
 				currentScore = nextScore
 				acceptedMoves++
-				ls.updateActive(currentScore, delta, m)
+				ls.updateActive(currentScore, m)
 				if recordBest(currentScore) {
 					itersSinceBest = 0
 				}
@@ -465,18 +472,48 @@ func (ls *LocalSearchSolver) rebuildActive() {
 	}
 }
 
-func (ls *LocalSearchSolver) updateActive(cur, _ director.Score, m director.MoveOp) {
+func (ls *LocalSearchSolver) syncActiveEntity(idx int) {
+	if !ls.sd.State.IsPlaced(idx) || ls.entityHardViolation(idx) > 0 {
+		ls.active.add(idx)
+	} else {
+		ls.active.remove(idx)
+	}
+}
+
+func (ls *LocalSearchSolver) updateActive(cur director.Score, m director.MoveOp) {
 	if cur.IsFeasible() {
 		ls.active.clear()
 		return
 	}
 	s := ls.sd.State
+	n := len(s.Entities)
 	for i := uint8(0); i < m.Count; i++ {
 		idx := m.Edits[i].Entity
-		if !s.IsPlaced(idx) || ls.entityHardViolation(idx) > 0 {
-			ls.active.add(idx)
-		} else {
-			ls.active.remove(idx)
+		// `LastAffected` already includes moved entities when `LocalSpatialRules` is non-empty
+		if len(s.LocalSpatialRules) == 0 {
+			ls.syncActiveEntity(idx)
+		}
+		if s.Relational != nil {
+			for _, tid := range s.Relational.CSR.TermsOf(idx) {
+				t := s.Relational.Terms[tid]
+				if !t.IsHard {
+					continue
+				}
+				other := int(t.A)
+				if other == idx {
+					other = int(t.B)
+				}
+				if other >= 0 && other < n && other != idx {
+					ls.syncActiveEntity(other)
+				}
+			}
+		}
+	}
+	if len(s.LocalSpatialRules) > 0 {
+		for _, e := range ls.sd.LastAffected() {
+			if idx, ok := ls.idToIdx[e.ID]; ok {
+				ls.syncActiveEntity(idx)
+			}
 		}
 	}
 }
