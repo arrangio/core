@@ -404,3 +404,43 @@ func TestLocalSearchBudgetAndEmpty(t *testing.T) {
 		t.Fatalf("expected immediate empty result, got %+v", res)
 	}
 }
+
+func TestPoseCheckpoint(t *testing.T) {
+	s, sd := buildBoxScene(t, 4, true)
+	cp := newPoseCheckpoint(len(s.Entities))
+
+	for round := 0; round < 3; round++ {
+		initial := make([]director.Pose, len(s.Entities))
+		for i := range s.Entities {
+			initial[i] = s.PoseOf(i)
+		}
+		cp.commit()
+
+		m1 := director.TeleportOp(s, 0, geometry.Point64{X: int64(20 + round), Y: 20, Z: 0})
+		sd.ApplyMove(m1)
+		cp.recordMove(m1)
+
+		m2 := director.SwapOp(s, 0, 1)
+		sd.ApplyMove(m2)
+		cp.recordMove(m2)
+
+		m3 := director.TeleportOp(s, 2, geometry.Point64{X: 50, Y: int64(50 + round), Z: 0})
+		sd.ApplyMove(m3)
+		cp.recordMove(m3)
+
+		cp.restore(sd)
+		for i := range s.Entities {
+			if got := s.PoseOf(i); got != initial[i] {
+				t.Fatalf("round %d entity %d: got %+v, want %+v", round, i, got, initial[i])
+			}
+		}
+		if len(cp.dirty) != 0 {
+			t.Fatalf("round %d: expected empty dirty list after restore, got %v", round, cp.dirty)
+		}
+		for i, m := range cp.mark {
+			if m {
+				t.Fatalf("round %d: mark[%d] should be false after restore", round, i)
+			}
+		}
+	}
+}
