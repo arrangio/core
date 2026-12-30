@@ -143,11 +143,10 @@ type LocalSearchSolver struct {
 	rnd *rand.Rand
 	mg  *MoveGenerator
 
-	bestOverall poseCheckpoint
-	bestFeas    poseCheckpoint
-	lnsCP       poseCheckpoint
-	active      activeSet
+	best   poseCheckpoint
+	active activeSet
 
+	lnsCP      poseCheckpoint
 	lnsPicked  []bool
 	lnsIndices []int
 	lnsDists   []int64
@@ -166,19 +165,21 @@ func NewLocalSearchSolver(sd *director.ScoreDirector, cfg LocalSearchConfig) *Lo
 	mg := NewMoveGenerator(cfg.Seed, wMin, wMax, cfg.MoveWeights)
 	mg.MultiScaleShift = true
 
-	return &LocalSearchSolver{
-		sd:          sd,
-		cfg:         cfg,
-		rnd:         rand.New(rand.NewSource(cfg.Seed)), // #nosec G404 -- deterministic PRNG for local search
-		mg:          mg,
-		bestOverall: newPoseCheckpoint(n),
-		bestFeas:    newPoseCheckpoint(n),
-		lnsCP:       newPoseCheckpoint(n),
-		active:      newActiveSet(n),
-		lnsPicked:   make([]bool, n),
-		lnsIndices:  make([]int, 0, 24),
-		lnsDists:    make([]int64, 0, 24),
+	ls := &LocalSearchSolver{
+		sd:     sd,
+		cfg:    cfg,
+		rnd:    rand.New(rand.NewSource(cfg.Seed)), // #nosec G404 -- deterministic PRNG for local search
+		mg:     mg,
+		best:   newPoseCheckpoint(n),
+		active: newActiveSet(n),
 	}
+	if cfg.EnableLNS {
+		ls.lnsCP = newPoseCheckpoint(n)
+		ls.lnsPicked = make([]bool, n)
+		ls.lnsIndices = make([]int, 0, 24)
+		ls.lnsDists = make([]int64, 0, 24)
+	}
+	return ls
 }
 
 func normalizeLocalSearchConfig(cfg LocalSearchConfig) LocalSearchConfig {
@@ -247,14 +248,14 @@ func normalizeLocalSearchConfig(cfg LocalSearchConfig) LocalSearchConfig {
 	return cfg
 }
 
-// `Solve` runs the local search loop and restores the best feasible or overall state found
+// `Solve` runs the local search loop and restores the best state found
 func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 	s := ls.sd.State
 	n := len(s.Entities)
 	start := time.Now()
 
 	currentScore := ls.sd.CalculateTotalScore()
-	bestOverallScore := currentScore
+	bestScore := currentScore
 	hasFeasible := currentScore.IsFeasible()
 	var bestFeasibleScore director.Score
 	var timeToFirstFeasible time.Duration
@@ -271,10 +272,9 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 		}
 	}
 
-	ls.bestOverall.commit()
-	if hasFeasible {
-		ls.bestFeas.commit()
-	} else {
+	ls.best.commit()
+	ls.active.clear()
+	if !hasFeasible {
 		ls.rebuildActive()
 	}
 
@@ -294,15 +294,10 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 	var elapsed time.Duration
 	progress := 0.0
 	iters := 0
-	tStart := ls.cfg.InitialTemp
-	tEnd := ls.cfg.FinalTemp
-	if n > 0 {
-		var initLambda float64
-		tStart, tEnd, initLambda = ls.calibrateParams()
-		if ls.cfg.Mode == RelaxAdaptive {
-			lambda = initLambda
-			logLambda = math.Log(lambda)
-		}
+	tStart, tEnd, initLambda := ls.calibrateParams()
+	if ls.cfg.Mode == RelaxAdaptive {
+		lambda = initLambda
+		logLambda = math.Log(lambda)
 	}
 	tempRatio := tEnd / tStart
 	baseLNSStag := ls.cfg.LNSStagnation
@@ -310,6 +305,22 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 	lnsFails := 0
 	effectiveLNSStag := baseLNSStag
 	searchStart := time.Now()
+
+	recordBest := func(score director.Score) bool {
+		if !score.BetterThan(bestScore) {
+			return false
+		}
+		bestScore = score
+		ls.best.commit()
+		if score.IsFeasible() {
+			if !hasFeasible {
+				timeToFirstFeasible = time.Since(start)
+				hasFeasible = true
+			}
+			feasImprovedInWindow = true
+		}
+		return true
+	}
 
 	for ls.cfg.MaxIterations <= 0 || iters < ls.cfg.MaxIterations {
 		if ls.cfg.TimeBudget > 0 && (iters&1023) == 0 {
@@ -337,10 +348,10 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 			logLambda = math.Log(lambda)
 		}
 
-		if ls.cfg.EnableLNS && itersSinceBest >= effectiveLNSStag && progress < 0.95 && n >= 2 {
+		if ls.cfg.EnableLNS && !polishing && itersSinceBest >= effectiveLNSStag && n >= 2 {
 			lnsAttempts++
 			lnsImprovedBest := false
-			afterScore, accepted := ls.runLNS(currentScore, lambda, temp, polishing, lnsFails)
+			afterScore, accepted := ls.runLNS(currentScore, lambda, temp, lnsFails)
 			if accepted {
 				currentScore = afterScore
 				acceptedMoves++
@@ -350,23 +361,7 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 				} else {
 					ls.rebuildActive()
 				}
-				if currentScore.BetterThan(bestOverallScore) {
-					bestOverallScore = currentScore
-					ls.bestOverall.commit()
-					if !hasFeasible {
-						lnsImprovedBest = true
-					}
-				}
-				if currentScore.IsFeasible() && (!hasFeasible || currentScore.BetterThan(bestFeasibleScore)) {
-					if !hasFeasible {
-						timeToFirstFeasible = time.Since(start)
-					}
-					hasFeasible = true
-					bestFeasibleScore = currentScore
-					ls.bestFeas.commit()
-					lnsImprovedBest = true
-					feasImprovedInWindow = true
-				}
+				lnsImprovedBest = recordBest(currentScore)
 			}
 			if lnsImprovedBest {
 				lnsFails = 0
@@ -385,25 +380,12 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 			delta := ls.sd.ApplyMove(m)
 			nextScore := currentScore.Add(delta)
 			if ls.acceptMove(currentScore, nextScore, delta, lambda, temp, polishing) {
-				ls.bestOverall.recordMove(m)
-				ls.bestFeas.recordMove(m)
+				ls.best.recordMove(m)
 				currentScore = nextScore
 				acceptedMoves++
 				ls.updateActive(currentScore, delta, m)
-				if currentScore.BetterThan(bestOverallScore) {
-					bestOverallScore = currentScore
-					ls.bestOverall.commit()
+				if recordBest(currentScore) {
 					itersSinceBest = 0
-				}
-				if currentScore.IsFeasible() && (!hasFeasible || currentScore.BetterThan(bestFeasibleScore)) {
-					if !hasFeasible {
-						timeToFirstFeasible = time.Since(start)
-					}
-					hasFeasible = true
-					bestFeasibleScore = currentScore
-					ls.bestFeas.commit()
-					itersSinceBest = 0
-					feasImprovedInWindow = true
 				}
 			} else {
 				ls.sd.RevertMove(m)
@@ -434,12 +416,10 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 		}
 	}
 
-	finalScore := bestOverallScore
+	ls.best.restore(ls.sd)
+	finalScore := bestScore
 	if hasFeasible {
-		ls.bestFeas.restore(ls.sd)
-		finalScore = bestFeasibleScore
-	} else {
-		ls.bestOverall.restore(ls.sd)
+		bestFeasibleScore = bestScore
 	}
 
 	searchDur := time.Since(searchStart)
@@ -466,15 +446,11 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 
 func (ls *LocalSearchSolver) nextMove(feasible bool) (director.MoveOp, bool) {
 	s := ls.sd.State
-	n := len(s.Entities)
-	if n == 0 {
-		return director.MoveOp{}, false
-	}
 	var idxA int
 	if !feasible && len(ls.active.items) > 0 && ls.rnd.Intn(2) == 0 {
 		idxA = ls.active.pick(ls.rnd)
 	} else {
-		idxA = ls.rnd.Intn(n)
+		idxA = ls.rnd.Intn(len(s.Entities))
 	}
 	return ls.mg.NextForEntity(s, idxA)
 }

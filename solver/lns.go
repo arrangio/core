@@ -7,7 +7,7 @@ import (
 	"github.com/arrangio/core/geometry"
 )
 
-func (ls *LocalSearchSolver) runLNS(beforeScore director.Score, lambda, temp float64, polishing bool, lnsFails int) (director.Score, bool) {
+func (ls *LocalSearchSolver) runLNS(beforeScore director.Score, lambda, temp float64, lnsFails int) (director.Score, bool) {
 	s := ls.sd.State
 	n := len(s.Entities)
 
@@ -122,16 +122,14 @@ func (ls *LocalSearchSolver) runLNS(beforeScore director.Score, lambda, temp flo
 	afterScore := ls.sd.CalculateTotalScore()
 	delta := afterScore.Sub(beforeScore)
 	becameFeasible := !beforeScore.IsFeasible() && afterScore.IsFeasible()
-	if !becameFeasible && !ls.acceptMove(beforeScore, afterScore, delta, lambda, temp, polishing) {
+	if !becameFeasible && !ls.acceptMove(beforeScore, afterScore, delta, lambda, temp, false) {
 		ls.lnsCP.restore(ls.sd)
 		return beforeScore, false
 	}
 
-	// forward pre-LNS poses into best checkpoints before caller commits
+	// forward pre-LNS poses into `best` before caller commits
 	for _, idx := range ls.lnsCP.dirty {
-		before := ls.lnsCP.saved[idx]
-		ls.bestOverall.recordBefore(idx, before)
-		ls.bestFeas.recordBefore(idx, before)
+		ls.best.recordBefore(idx, ls.lnsCP.saved[idx])
 	}
 	return afterScore, true
 }
