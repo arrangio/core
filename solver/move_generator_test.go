@@ -13,7 +13,7 @@ import (
 
 func TestMoveGenerator(t *testing.T) {
 	def := &entity.EntityDef{Shape: &geometry.Box{W: 2, H: 2, D: 2}, RotationMask: geometry.RotNone}
-	e := entity.NewEntity(def, 1, rules.Selector{MatchAny: true}.Mask, geometry.Point64{X: 0, Y: 0, Z: 0})
+	e := entity.NewEntity(def, 1, rules.Selector{MatchAny: true}.Mask, geometry.Point64{X: 5, Y: 5, Z: 5})
 	state := &director.State{Entities: []*entity.Entity{e}}
 	gen := solver.NewMoveGenerator(42, geometry.Point64{}, geometry.Point64{X: 10, Y: 10, Z: 10}, solver.DefaultMoveWeights)
 

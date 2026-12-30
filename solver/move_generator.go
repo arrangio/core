@@ -45,7 +45,8 @@ func NewMoveGenerator(seed int64, min, max geometry.Point64, weights MoveWeights
 		seed = time.Now().UnixNano()
 	}
 	return &MoveGenerator{
-		rnd:         rand.New(rand.NewSource(seed)), // #nosec G404 -- here faster is better, no need for crypto rand
+		MultiScaleShift: true,
+		rnd:             rand.New(rand.NewSource(seed)), // #nosec G404 -- here faster is better, no need for crypto rand
 		weights:     weights,
 		totalWeight: weights.ShiftWeight + weights.TeleportWeight + weights.RotateWeight + weights.SwapWeight + weights.UnplaceWeight,
 		minX:        min.X, maxX: max.X,
@@ -223,7 +224,7 @@ func (g *MoveGenerator) shiftedMove(state *director.State, idx int, target *enti
 	} else {
 		dx, dy, dz = dx*step.X, dy*step.Y, dz*step.Z
 	}
-	if clamp || (g.MultiScaleShift && minPt != maxPt) {
+	if clamp || minPt != maxPt {
 		cur := target.State.Anchor
 		if clamp || minPt.X < maxPt.X {
 			dx = stepAxis(cur.X, dx, minPt.X, maxPt.X, step.X)
