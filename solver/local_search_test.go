@@ -546,3 +546,56 @@ func TestActiveSetTracksNeighbors(t *testing.T) {
 		}
 	})
 }
+
+func TestCalibrateParams(t *testing.T) {
+	t.Run("soft and hard scene", func(t *testing.T) {
+		_, sd := buildBoxScene(t, 12, true)
+		ls := NewLocalSearchSolver(sd, DefaultLocalSearchConfig())
+		tStart, tEnd, lambda, polishLambda := ls.calibrateParams()
+		if tStart <= tEnd || tEnd < calibMinTemp {
+			t.Fatalf("expected tStart > tEnd >= %v, got tStart=%.4f tEnd=%.4f", calibMinTemp, tStart, tEnd)
+		}
+		maxEnd := max(calibMinTemp, tStart*calibMaxEndTempRatio)
+		if tEnd > maxEnd+1e-9 {
+			t.Fatalf("expected tEnd <= %.4f (tStart*%.3f), got %.4f", maxEnd, calibMaxEndTempRatio, tEnd)
+		}
+		if lambda < minLambda || lambda > maxLambda {
+			t.Fatalf("lambda out of bounds: %v", lambda)
+		}
+		if polishLambda < polishLambdaMin || polishLambda > maxLambda {
+			t.Fatalf("polishLambda out of bounds: %v", polishLambda)
+		}
+	})
+
+	t.Run("hard-only scene fallback", func(t *testing.T) {
+		b := director.NewBuilder(
+			geometry.Point64{X: 0, Y: 0, Z: 0},
+			geometry.Point64{X: 50, Y: 50, Z: 50},
+			16,
+		)
+		def := entity.NewEntityDef(false, geometry.RotNone, nil, geometry.Box{W: 15, H: 15, D: 15}, nil)
+		for i := 0; i < 6; i++ {
+			e := entity.NewEntity(def, uint64(i+1), tags.NewMask(), geometry.Point64{X: int64(i * 4), Y: 0, Z: 0})
+			e.State.Placed = true
+			b.AddEntities(e)
+		}
+		b.AddHardRule(&rules.NoCollisionRule{
+			Target:   rules.Selector{MatchAny: true},
+			Obstacle: rules.Selector{MatchAny: true},
+		})
+		s, err := b.Build()
+		if err != nil {
+			t.Fatalf("build failed: %v", err)
+		}
+		sd := director.NewScoreDirector(s)
+		ls := NewLocalSearchSolver(sd, DefaultLocalSearchConfig())
+		tStart, tEnd, _, _ := ls.calibrateParams()
+		if tStart <= tEnd || tEnd < calibMinTemp {
+			t.Fatalf("hard-only scene: expected tStart > tEnd >= %v, got tStart=%.4f tEnd=%.4f", calibMinTemp, tStart, tEnd)
+		}
+		maxEnd := max(calibMinTemp, tStart*calibMaxEndTempRatio)
+		if tEnd > maxEnd+1e-9 {
+			t.Fatalf("hard-only scene: expected tEnd <= %.4f, got %.4f", maxEnd, tEnd)
+		}
+	})
+}

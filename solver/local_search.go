@@ -17,9 +17,14 @@ const (
 	defaultFixedLambda   float64 = 10.0
 	defaultUnplaceWeight int     = 5
 
-	// fallback temperatures until two-quantile calibration replaces them
-	defaultInitialTemp = 10.0
-	defaultFinalTemp   = 0.01
+	// two-quantile Boltzmann temperature calibration from trial moves
+	calibSamples          = 64
+	calibStartAcceptProb  = 0.50
+	calibEndAcceptProb    = 0.005
+	calibMaxEndTempRatio  = 0.01
+	calibDefaultStartTemp = 10.0
+	calibDefaultEndTemp   = 0.1
+	calibMinTemp          = 1e-6
 
 	// windowed adaptive relaxation controller (Robbins-Monro)
 	adaptiveWindowSize    = 128
@@ -30,8 +35,9 @@ const (
 	maxLambda             = 1e5
 
 	// exact-penalty polishing phase at the end of the search budget
-	polishFraction = 0.15
-	polishLambda   = 1e4
+	polishFraction    = 0.15
+	polishLambdaMin   = 1e4
+	polishLambdaScale = 100.0
 
 	// default LNS settings
 	defaultLNSStagnation = 8000
@@ -262,7 +268,7 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 		ls.rebuildActive()
 	}
 
-	lambda := ls.defaultLambda()
+	tStart, tEnd, lambda, polishLambda := ls.calibrateParams()
 	logLambda := math.Log(lambda)
 	logMinLambda := math.Log(minLambda)
 	logMaxLambda := math.Log(maxLambda)
@@ -278,11 +284,6 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 	var elapsed time.Duration
 	progress := 0.0
 	iters := 0
-	tStart, tEnd, initLambda := ls.calibrateParams()
-	if ls.cfg.Mode == RelaxAdaptive {
-		lambda = initLambda
-		logLambda = math.Log(lambda)
-	}
 	tempRatio := tEnd / tStart
 	baseLNSStag := ls.cfg.LNSStagnation
 	maxLNSStag := ls.cfg.LNSStagnation * 4
@@ -547,15 +548,14 @@ func (ls *LocalSearchSolver) acceptMove(cur, next, delta director.Score, lambda,
 	return temp > 0 && ls.rnd.Float64() < math.Exp(-dE/temp)
 }
 
-func (ls *LocalSearchSolver) calibrateParams() (float64, float64, float64) {
-	tStart := defaultInitialTemp
-	tEnd := defaultFinalTemp
-	initLambda := ls.defaultLambda()
-	var softDeltas [64]float64
-	var hardDeltas [64]float64
+// `calibrateParams` estimates starting and ending temperatures using two-quantile Boltzmann probabilities
+// and sets `lambda` and `polishLambda` from sampled move deltas
+func (ls *LocalSearchSolver) calibrateParams() (tStart, tEnd, lambda, polishLambda float64) {
+	var softDeltas [calibSamples]float64
+	var hardDeltas [calibSamples]float64
 	softCnt := 0
 	hardCnt := 0
-	for i := 0; i < 64; i++ {
+	for i := 0; i < calibSamples; i++ {
 		m, ok := ls.mg.NextRandom(ls.sd.State)
 		if !ok {
 			continue
@@ -571,26 +571,47 @@ func (ls *LocalSearchSolver) calibrateParams() (float64, float64, float64) {
 			hardCnt++
 		}
 	}
-	var medSoft, medHard float64
+
+	var medSoft, lowSoft, medHard, lowHard float64
 	if softCnt > 0 {
 		sample := softDeltas[:softCnt]
 		slices.Sort(sample)
 		medSoft = sample[softCnt/2]
-		tStart = max(1e-3, medSoft*1.5)
-		tEnd = min(tStart, max(1e-6, tStart*1e-3))
+		lowSoft = sample[softCnt/10]
 	}
 	if hardCnt > 0 {
 		sample := hardDeltas[:hardCnt]
 		slices.Sort(sample)
 		medHard = sample[hardCnt/2]
+		lowHard = sample[hardCnt/10]
 	}
-	if ls.cfg.Mode == RelaxAdaptive && medSoft > 0 && medHard > 0 {
-		scaled := clampFloat(2.0*medSoft/medHard, minLambda, maxLambda)
-		if scaled > initLambda {
-			initLambda = scaled
-		}
+
+	lambda = ls.defaultLambda()
+	if ls.cfg.Mode == RelaxAdaptive && ls.cfg.Lambda == 0 && medSoft > 0 && medHard > 0 {
+		lambda = clampFloat(2.0*medSoft/medHard, defaultLambda, maxLambda)
 	}
-	return tStart, tEnd, initLambda
+
+	polishLambda = polishLambdaMin
+	if medSoft > 0 && medHard > 0 {
+		polishLambda = clampFloat(polishLambdaScale*medSoft/medHard, polishLambdaMin, maxLambda)
+	}
+
+	typDelta := medSoft
+	lowDelta := lowSoft
+	if typDelta == 0 && medHard > 0 {
+		typDelta = lambda * medHard
+		lowDelta = lambda * lowHard
+	}
+	if typDelta > 0 {
+		tStart = max(calibMinTemp, -typDelta/math.Log(calibStartAcceptProb))
+		tEnd = max(calibMinTemp, -lowDelta/math.Log(calibEndAcceptProb))
+		tEnd = min(tEnd, max(calibMinTemp, tStart*calibMaxEndTempRatio))
+	} else {
+		tStart = calibDefaultStartTemp
+		tEnd = calibDefaultEndTemp
+	}
+
+	return tStart, tEnd, lambda, polishLambda
 }
 
 func (ls *LocalSearchSolver) entityHardViolation(idx int) float64 {
