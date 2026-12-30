@@ -7,6 +7,7 @@ import (
 	"github.com/arrangio/core/entity"
 	"github.com/arrangio/core/geometry"
 	"github.com/arrangio/core/rules"
+	"github.com/arrangio/core/tags"
 )
 
 func TestScoreDirector(t *testing.T) {
@@ -401,4 +402,57 @@ func TestScoreDirectorNavGridMetric(t *testing.T) {
 			assertZeroAllocsShiftAndSwap(t, sd, shiftSmall, swap)
 		},
 	})
+}
+
+func TestScoreDirectorZeroDriftOutOfBoundsRotated(t *testing.T) {
+	b := director.NewBuilder(
+		geometry.Point64{X: 0, Y: 0, Z: 0},
+		geometry.Point64{X: 64, Y: 64, Z: 64},
+		16,
+	)
+	def := entity.NewEntityDef(false, geometry.RotAll24, nil, geometry.Box{W: 20, H: 15, D: 10}, nil)
+	e0 := entity.NewEntity(def, 1, tags.NewMask(), geometry.Point64{X: 2, Y: 5, Z: 2})
+	e1 := entity.NewEntity(def, 2, tags.NewMask(), geometry.Point64{X: 0, Y: 5, Z: 0})
+	b.AddEntities(e0, e1)
+	b.AddHardRule(&rules.NoCollisionRule{
+		Target:   rules.Selector{MatchAny: true},
+		Obstacle: rules.Selector{MatchAny: true},
+	})
+	b.AddHardRule(&rules.ContainmentRule{
+		Target: rules.Selector{MatchAny: true},
+		Min:    geometry.Point64{X: 0, Y: 0, Z: 0},
+		Max:    geometry.Point64{X: 64, Y: 64, Z: 64},
+	})
+
+	s, err := b.Build()
+	if err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+	sd := director.NewScoreDirector(s)
+	running := sd.CalculateTotalScore()
+
+	check := func(label string, m director.MoveOp) {
+		t.Helper()
+		delta := sd.ApplyMove(m)
+		running = running.Add(delta)
+		recomputed := sd.CalculateTotalScore()
+		if running != recomputed {
+			t.Fatalf("%s: drift running=%+v recomputed=%+v delta=%+v", label, running, recomputed, delta)
+		}
+		if running.Hard < 0 {
+			t.Fatalf("%s: negative Hard score %+v", label, running)
+		}
+	}
+
+	// rotate entity 0 into negative coordinates outside the grid
+	check("rot0_18", director.RotationOp(s, 0, 18))
+	check("shift0_out", director.ShiftOp(s, 0, -25, 0, -10))
+	check("shift1_touch", director.ShiftOp(s, 1, -20, 0, -5))
+	check("rot1_18", director.RotationOp(s, 1, 18))
+	check("shift0_in", director.ShiftOp(s, 0, 10, 0, 5))
+	check("unplace0", director.UnplaceOp(s, 0))
+	check("place0_neg", director.PlaceOp(s, 0, director.Pose{X: -30, Y: 5, Z: -10, Slot: director.NoSlot, Rot: 18, Placed: true}))
+	check("shift0_near", director.ShiftOp(s, 0, 15, 0, 5))
+	check("rot0_0", director.RotationOp(s, 0, 0))
+	check("swap01", director.SwapOp(s, 0, 1))
 }

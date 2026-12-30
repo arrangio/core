@@ -154,6 +154,16 @@ func (g *Grid[T]) InBounds(minPt, maxPt geometry.Point64) bool {
 	return g.cellInBounds(minX, minY, minZ, maxX, maxY, maxZ)
 }
 
+func clampCell(c, size int64) int64 {
+	if c < 0 {
+		return 0
+	}
+	if c >= size {
+		return size - 1
+	}
+	return c
+}
+
 // Insert indexes item into the grid cells it overlaps
 // Returns true if item lies completely within the grid bounds, or false if it was clipped or outside
 func (g *Grid[T]) Insert(item T) bool {
@@ -164,13 +174,13 @@ func (g *Grid[T]) Insert(item T) bool {
 	maxX, maxY, maxZ := g.maxBoundsToCell(minBounds, maxBounds)
 	inBounds := g.cellInBounds(minX, minY, minZ, maxX, maxY, maxZ)
 
-	// Clamp bounds to eliminate innermost loop bounds checking.
-	minX = max(0, minX)
-	minY = max(0, minY)
-	minZ = max(0, minZ)
-	maxX = min(g.sizeX-1, maxX)
-	maxY = min(g.sizeY-1, maxY)
-	maxZ = min(g.sizeZ-1, maxZ)
+	// clamp to boundary cells so out-of-bounds items stay visible to `QueryBuf`
+	minX = clampCell(minX, g.sizeX)
+	minY = clampCell(minY, g.sizeY)
+	minZ = clampCell(minZ, g.sizeZ)
+	maxX = clampCell(maxX, g.sizeX)
+	maxY = clampCell(maxY, g.sizeY)
+	maxZ = clampCell(maxZ, g.sizeZ)
 
 	if minX > maxX || minY > maxY || minZ > maxZ {
 		return false
@@ -226,13 +236,13 @@ func (g *Grid[T]) Remove(item T) {
 	minX, minY, minZ := g.worldToCell(minBounds.X, minBounds.Y, minBounds.Z)
 	maxX, maxY, maxZ := g.maxBoundsToCell(minBounds, maxBounds)
 
-	// Clamp bounds to eliminate innermost loop bounds checking.
-	minX = max(0, minX)
-	minY = max(0, minY)
-	minZ = max(0, minZ)
-	maxX = min(g.sizeX-1, maxX)
-	maxY = min(g.sizeY-1, maxY)
-	maxZ = min(g.sizeZ-1, maxZ)
+	// clamp to boundary cells matching `Insert`
+	minX = clampCell(minX, g.sizeX)
+	minY = clampCell(minY, g.sizeY)
+	minZ = clampCell(minZ, g.sizeZ)
+	maxX = clampCell(maxX, g.sizeX)
+	maxY = clampCell(maxY, g.sizeY)
+	maxZ = clampCell(maxZ, g.sizeZ)
 
 	if minX > maxX || minY > maxY || minZ > maxZ {
 		return
@@ -293,7 +303,22 @@ func (g *Grid[T]) Move(item T, oldMin, oldMax, newMin, newMax geometry.Point64) 
 	newMaxX, newMaxY, newMaxZ := g.maxBoundsToCell(newMin, newMax)
 	inBounds := g.cellInBounds(newMinX, newMinY, newMinZ, newMaxX, newMaxY, newMaxZ)
 
-	// fast-path if the object remains in the same cells
+	// clamp both old and new cell ranges to boundary cells so out-of-bounds items stay indexed
+	oldMinX = clampCell(oldMinX, g.sizeX)
+	oldMinY = clampCell(oldMinY, g.sizeY)
+	oldMinZ = clampCell(oldMinZ, g.sizeZ)
+	oldMaxX = clampCell(oldMaxX, g.sizeX)
+	oldMaxY = clampCell(oldMaxY, g.sizeY)
+	oldMaxZ = clampCell(oldMaxZ, g.sizeZ)
+
+	newMinX = clampCell(newMinX, g.sizeX)
+	newMinY = clampCell(newMinY, g.sizeY)
+	newMinZ = clampCell(newMinZ, g.sizeZ)
+	newMaxX = clampCell(newMaxX, g.sizeX)
+	newMaxY = clampCell(newMaxY, g.sizeY)
+	newMaxZ = clampCell(newMaxZ, g.sizeZ)
+
+	// fast-path if the object remains in the same clamped cells
 	if oldMinX == newMinX && oldMaxX == newMaxX &&
 		oldMinY == newMinY && oldMaxY == newMaxY &&
 		oldMinZ == newMinZ && oldMaxZ == newMaxZ {
@@ -301,17 +326,11 @@ func (g *Grid[T]) Move(item T, oldMin, oldMax, newMin, newMax geometry.Point64) 
 	}
 
 	// remove from old cells that are no longer covered (`O(|old|)`)
-	oldCMinX := max(0, oldMinX)
-	oldCMinY := max(0, oldMinY)
-	oldCMinZ := max(0, oldMinZ)
-	oldCMaxX := min(g.sizeX-1, oldMaxX)
-	oldCMaxY := min(g.sizeY-1, oldMaxY)
-	oldCMaxZ := min(g.sizeZ-1, oldMaxZ)
-	for z := oldCMinZ; z <= oldCMaxZ; z++ {
+	for z := oldMinZ; z <= oldMaxZ; z++ {
 		zOffset := z * g.strideZ
-		for y := oldCMinY; y <= oldCMaxY; y++ {
+		for y := oldMinY; y <= oldMaxY; y++ {
 			yOffset := zOffset + (y * g.strideY)
-			for x := oldCMinX; x <= oldCMaxX; x++ {
+			for x := oldMinX; x <= oldMaxX; x++ {
 				inNew := x >= newMinX && x <= newMaxX && y >= newMinY && y <= newMaxY && z >= newMinZ && z <= newMaxZ
 				if !inNew {
 					g.removeFromCell(x+yOffset, itemID)
@@ -321,17 +340,11 @@ func (g *Grid[T]) Move(item T, oldMin, oldMax, newMin, newMax geometry.Point64) 
 	}
 
 	// add to new cells that were not previously covered (`O(|new|)`)
-	newCMinX := max(0, newMinX)
-	newCMinY := max(0, newMinY)
-	newCMinZ := max(0, newMinZ)
-	newCMaxX := min(g.sizeX-1, newMaxX)
-	newCMaxY := min(g.sizeY-1, newMaxY)
-	newCMaxZ := min(g.sizeZ-1, newMaxZ)
-	for z := newCMinZ; z <= newCMaxZ; z++ {
+	for z := newMinZ; z <= newMaxZ; z++ {
 		zOffset := z * g.strideZ
-		for y := newCMinY; y <= newCMaxY; y++ {
+		for y := newMinY; y <= newMaxY; y++ {
 			yOffset := zOffset + (y * g.strideY)
-			for x := newCMinX; x <= newCMaxX; x++ {
+			for x := newMinX; x <= newMaxX; x++ {
 				inOld := x >= oldMinX && x <= oldMaxX && y >= oldMinY && y <= oldMaxY && z >= oldMinZ && z <= oldMaxZ
 				if !inOld {
 					g.addToCell(x+yOffset, item, itemID)
@@ -500,14 +513,14 @@ func axisMinCell(coord, origin, size int64, shift uint8) int64 {
 		c--
 	}
 	if c >= uint64(size) { // #nosec G115 -- `size >= 1`
-		return size
+		return size - 1
 	}
-	return int64(c) // #nosec G115 -- bounded by `size`
+	return int64(c) // #nosec G115 -- bounded by `size - 1`
 }
 
 func axisMaxCell(coord, origin, size int64, shift uint8) int64 {
 	if coord < origin {
-		return -1
+		return 0
 	}
 	c := geometry.AbsDiff(coord, origin) >> shift
 	if c >= uint64(size) { // #nosec G115 -- `size >= 1`

@@ -451,6 +451,7 @@ func TestGrid_OutOfBoundsReporting(t *testing.T) {
 	oldMin, oldMax := inside.WorldBounds()
 	newAnchor := geometry.Point64{X: 200, Y: 200, Z: 200}
 	newMin, newMax := inside.BoundsAt(newAnchor, 0)
+	inside.State.Anchor = newAnchor
 	if g.Move(inside, oldMin, oldMax, newMin, newMax) {
 		t.Errorf("Move(to outside) = true, want false")
 	}
@@ -464,8 +465,58 @@ func TestGrid_OutOfBoundsReporting(t *testing.T) {
 	}
 
 	// Move back inside -> returns true
+	inside.State.Anchor = geometry.Point64{}
 	if !g.Move(inside, newMin, newMax, oldMin, oldMax) {
 		t.Errorf("Move(back inside) = false, want true")
+	}
+}
+
+func TestGrid_OutOfBoundsCollisionSymmetry(t *testing.T) {
+	g, err := grid.NewGrid[*entity.Entity](3, 0, 0, 0, 64, 64, 64, 64)
+	if err != nil {
+		t.Fatalf("NewGrid failed: %v", err)
+	}
+
+	makeEntity := func(id uint64, x, y, z int64, w, h, d int16) *entity.Entity {
+		def := &entity.EntityDef{Shape: &geometry.Box{W: w, H: h, D: d}}
+		return entity.NewEntity(def, id, tags.NewMask(), geometry.Point64{X: x, Y: y, Z: z})
+	}
+
+	a := makeEntity(1, -20, 0, 0, 20, 10, 10) // [-20, 0) completely outside
+	b := makeEntity(2, -10, 0, 0, 20, 10, 10) // [-10, 10) straddles boundary
+
+	if g.Insert(a) {
+		t.Fatal("Insert(a) = true, want false for out-of-bounds entity")
+	}
+	if g.Insert(b) {
+		t.Fatal("Insert(b) = true, want false for straddling entity")
+	}
+
+	qc := grid.NewQueryContext[*entity.Entity](8)
+	hasID := func(items []*entity.Entity, id uint64) bool {
+		for _, it := range items {
+			if it.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+
+	aMin, aMax := a.WorldBounds()
+	bMin, bMax := b.WorldBounds()
+	if !hasID(g.QueryBuf(bMin, bMax, qc), a.ID) {
+		t.Fatal("expected query around straddling b to find out-of-bounds a")
+	}
+	if !hasID(g.QueryBuf(aMin, aMax, qc), b.ID) {
+		t.Fatal("expected query around out-of-bounds a to find straddling b")
+	}
+
+	g.Remove(a)
+	if hasID(g.QueryBuf(bMin, bMax, qc), a.ID) {
+		t.Fatal("expected a removed from query around b")
+	}
+	if hasID(g.QueryBuf(aMin, aMax, qc), a.ID) {
+		t.Fatal("expected a removed from query around a")
 	}
 }
 
