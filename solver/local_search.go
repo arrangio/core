@@ -10,65 +10,75 @@ import (
 	"github.com/arrangio/core/geometry"
 )
 
+const (
+	defaultSeed          int64   = 1
+	defaultMaxIterations int     = 100_000
+	defaultLambda        float64 = 1.0
+	defaultFixedLambda   float64 = 10.0
+	defaultUnplaceWeight int     = 5
+
+	// fallback temperatures until two-quantile calibration replaces them
+	defaultInitialTemp = 10.0
+	defaultFinalTemp   = 0.01
+
+	// windowed adaptive relaxation controller (Robbins-Monro)
+	adaptiveWindowSize    = 128
+	targetInfeasibleRatio = 0.06
+	adaptiveEta0          = 0.5
+	adaptiveDecayExp      = 0.6
+	minLambda             = 0.1
+	maxLambda             = 1e5
+
+	// exact-penalty polishing phase at the end of the search budget
+	polishFraction = 0.15
+	polishLambda   = 1e4
+
+	// default LNS settings
+	defaultLNSStagnation = 8000
+	defaultLNSMinFrac    = 0.05
+	defaultLNSMaxFrac    = 0.15
+)
+
 // `RelaxationMode` controls how `LocalSearchSolver` handles infeasible moves
 type RelaxationMode uint8
 
 const (
 	RelaxStrict   RelaxationMode = iota // reject infeasible moves from feasible states
-	RelaxFixed                          // fixed penalty multiplier `FixedLambda`
+	RelaxFixed                          // fixed penalty multiplier `Lambda`
 	RelaxAdaptive                       // windowed adaptive controller for `lambda`
 )
 
-// `LocalSearchConfig` configures simulated annealing, feasibility relaxation, and LNS
+// `LocalSearchConfig` configures simulated annealing, feasibility relaxation, and optional LNS
 type LocalSearchConfig struct {
-	Seed                  int64
-	TimeBudget            time.Duration
-	MaxIterations         int
-	Mode                  RelaxationMode
-	InitialTemp           float64
-	FinalTemp             float64
-	FixedLambda           float64
-	InitialLambda         float64
-	WindowSize            int
-	TargetInfeasibleRatio float64
-	Eta0                  float64
-	MinLambda             float64
-	MaxLambda             float64
-	EnablePolishing       bool
-	PolishFraction        float64
-	PolishLambda          float64
-	EnableLNS             bool
-	LNSStagnation         int
-	LNSMinFrac            float64
-	LNSMaxFrac            float64
-	AllowUnplace          bool
-	MoveWeights           MoveWeights
+	Seed                   int64
+	TimeBudget             time.Duration
+	MaxIterations          int
+	Mode                   RelaxationMode
+	Lambda                 float64 // fixed penalty in `RelaxFixed`, initial penalty in `RelaxAdaptive` (`0` = auto/default)
+	EnablePolishing        bool
+	EnableLNS              bool
+	LNSStagnation          int
+	LNSMinFrac             float64
+	LNSMaxFrac             float64
+	AllowUnplace           bool
+	DisableMultiScaleShift bool
+	MoveWeights            MoveWeights
 }
 
 // `DefaultLocalSearchConfig` returns sensible defaults from the solver specification
 func DefaultLocalSearchConfig() LocalSearchConfig {
 	return LocalSearchConfig{
-		Seed:                  1,
-		MaxIterations:         100_000,
-		Mode:                  RelaxAdaptive,
-		InitialTemp:           10.0,
-		FinalTemp:             0.01,
-		FixedLambda:           10.0,
-		InitialLambda:         1.0,
-		WindowSize:            128,
-		TargetInfeasibleRatio: 0.06,
-		Eta0:                  0.5,
-		MinLambda:             0.1,
-		MaxLambda:             1e5,
-		EnablePolishing:       true,
-		PolishFraction:        0.15,
-		PolishLambda:          1e4,
-		EnableLNS:             false,
-		LNSStagnation:         8000,
-		LNSMinFrac:            0.05,
-		LNSMaxFrac:            0.15,
-		AllowUnplace:          false,
-		MoveWeights:           DefaultMoveWeights,
+		Seed:            defaultSeed,
+		MaxIterations:   defaultMaxIterations,
+		Mode:            RelaxAdaptive,
+		Lambda:          0,
+		EnablePolishing: true,
+		EnableLNS:       false,
+		LNSStagnation:   defaultLNSStagnation,
+		LNSMinFrac:      defaultLNSMinFrac,
+		LNSMaxFrac:      defaultLNSMaxFrac,
+		AllowUnplace:    false,
+		MoveWeights:     DefaultMoveWeights,
 	}
 }
 
@@ -153,8 +163,6 @@ type LocalSearchSolver struct {
 	lnsDists   []int64
 }
 
-const defaultUnplaceWeight = 5
-
 // `NewLocalSearchSolver` constructs a `LocalSearchSolver` for `sd`
 func NewLocalSearchSolver(sd *director.ScoreDirector, cfg LocalSearchConfig) *LocalSearchSolver {
 	cfg = normalizeLocalSearchConfig(cfg)
@@ -164,7 +172,9 @@ func NewLocalSearchSolver(sd *director.ScoreDirector, cfg LocalSearchConfig) *Lo
 		wMin, wMax = sd.State.EntityGrid.WorldBounds()
 	}
 	mg := NewMoveGenerator(cfg.Seed, wMin, wMax, cfg.MoveWeights)
-	mg.MultiScaleShift = true
+	if cfg.DisableMultiScaleShift {
+		mg.MultiScaleShift = false
+	}
 
 	ls := &LocalSearchSolver{
 		sd:     sd,
@@ -200,41 +210,8 @@ func normalizeLocalSearchConfig(cfg LocalSearchConfig) LocalSearchConfig {
 	if cfg.TimeBudget == 0 && cfg.MaxIterations <= 0 {
 		cfg.MaxIterations = def.MaxIterations
 	}
-	if cfg.InitialTemp <= 0 {
-		cfg.InitialTemp = def.InitialTemp
-	}
-	if cfg.FinalTemp <= 0 {
-		cfg.FinalTemp = def.FinalTemp
-	}
-	if cfg.FinalTemp > cfg.InitialTemp {
-		cfg.FinalTemp = cfg.InitialTemp
-	}
-	if cfg.FixedLambda <= 0 {
-		cfg.FixedLambda = def.FixedLambda
-	}
-	if cfg.InitialLambda <= 0 {
-		cfg.InitialLambda = def.InitialLambda
-	}
-	if cfg.WindowSize <= 0 {
-		cfg.WindowSize = def.WindowSize
-	}
-	if cfg.TargetInfeasibleRatio <= 0 || cfg.TargetInfeasibleRatio >= 1 {
-		cfg.TargetInfeasibleRatio = def.TargetInfeasibleRatio
-	}
-	if cfg.Eta0 <= 0 {
-		cfg.Eta0 = def.Eta0
-	}
-	if cfg.MinLambda <= 0 {
-		cfg.MinLambda = def.MinLambda
-	}
-	if cfg.MaxLambda < cfg.MinLambda {
-		cfg.MaxLambda = def.MaxLambda
-	}
-	if cfg.PolishFraction <= 0 || cfg.PolishFraction >= 1 {
-		cfg.PolishFraction = def.PolishFraction
-	}
-	if cfg.PolishLambda <= 0 {
-		cfg.PolishLambda = def.PolishLambda
+	if cfg.Lambda < 0 || math.IsNaN(cfg.Lambda) || math.IsInf(cfg.Lambda, 0) {
+		cfg.Lambda = 0
 	}
 	if cfg.LNSStagnation <= 0 {
 		cfg.LNSStagnation = def.LNSStagnation
@@ -275,7 +252,7 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 			BestFeasibleScore: bestFeasibleScore,
 			HasFeasible:       hasFeasible,
 			Duration:          time.Since(start),
-			FinalLambda:       ls.initialLambda(),
+			FinalLambda:       ls.defaultLambda(),
 		}
 	}
 
@@ -285,10 +262,10 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 		ls.rebuildActive()
 	}
 
-	lambda := ls.initialLambda()
+	lambda := ls.defaultLambda()
 	logLambda := math.Log(lambda)
-	logMinLambda := math.Log(ls.cfg.MinLambda)
-	logMaxLambda := math.Log(ls.cfg.MaxLambda)
+	logMinLambda := math.Log(minLambda)
+	logMaxLambda := math.Log(maxLambda)
 
 	infeasibleInWindow := 0
 	feasImprovedInWindow := false
@@ -349,9 +326,9 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 		}
 
 		temp := tStart * math.Pow(tempRatio, progress)
-		polishing := ls.cfg.EnablePolishing && ls.cfg.Mode != RelaxStrict && progress >= 1.0-ls.cfg.PolishFraction
-		if polishing && lambda < ls.cfg.PolishLambda {
-			lambda = ls.cfg.PolishLambda
+		polishing := ls.cfg.EnablePolishing && ls.cfg.Mode != RelaxStrict && progress >= 1.0-polishFraction
+		if polishing && lambda < polishLambda {
+			lambda = polishLambda
 			logLambda = math.Log(lambda)
 		}
 
@@ -403,19 +380,14 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 			infeasibleInWindow++
 		}
 
-		if ls.cfg.Mode == RelaxAdaptive && !polishing && iters%ls.cfg.WindowSize == 0 {
+		if ls.cfg.Mode == RelaxAdaptive && !polishing && iters%adaptiveWindowSize == 0 {
 			windowIdx++
-			qk := float64(infeasibleInWindow) / float64(ls.cfg.WindowSize)
-			step := ls.cfg.Eta0 / math.Pow(float64(windowIdx), 0.6)
-			diff := qk - ls.cfg.TargetInfeasibleRatio
+			qk := float64(infeasibleInWindow) / float64(adaptiveWindowSize)
+			step := adaptiveEta0 / math.Pow(float64(windowIdx), adaptiveDecayExp)
+			diff := qk - targetInfeasibleRatio
 			// lower `lambda` only when the search is not making feasible progress
 			if diff > 0 || !feasImprovedInWindow {
-				logLambda += step * diff
-				if logLambda < logMinLambda {
-					logLambda = logMinLambda
-				} else if logLambda > logMaxLambda {
-					logLambda = logMaxLambda
-				}
+				logLambda = clampFloat(logLambda+step*diff, logMinLambda, logMaxLambda)
 				lambda = math.Exp(logLambda)
 			}
 			infeasibleInWindow = 0
@@ -518,15 +490,31 @@ func (ls *LocalSearchSolver) updateActive(cur director.Score, m director.MoveOp)
 	}
 }
 
-func (ls *LocalSearchSolver) initialLambda() float64 {
+func (ls *LocalSearchSolver) defaultLambda() float64 {
 	switch ls.cfg.Mode {
 	case RelaxFixed:
-		return ls.cfg.FixedLambda
+		if ls.cfg.Lambda > 0 {
+			return ls.cfg.Lambda
+		}
+		return defaultFixedLambda
 	case RelaxAdaptive:
-		return ls.cfg.InitialLambda
+		if ls.cfg.Lambda > 0 {
+			return clampFloat(ls.cfg.Lambda, minLambda, maxLambda)
+		}
+		return defaultLambda
 	default:
 		return 1.0
 	}
+}
+
+func clampFloat(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 func (ls *LocalSearchSolver) acceptMove(cur, next, delta director.Score, lambda, temp float64, polishing bool) bool {
@@ -560,9 +548,9 @@ func (ls *LocalSearchSolver) acceptMove(cur, next, delta director.Score, lambda,
 }
 
 func (ls *LocalSearchSolver) calibrateParams() (float64, float64, float64) {
-	tStart := ls.cfg.InitialTemp
-	tEnd := ls.cfg.FinalTemp
-	initLambda := ls.cfg.InitialLambda
+	tStart := defaultInitialTemp
+	tEnd := defaultFinalTemp
+	initLambda := ls.defaultLambda()
 	var softDeltas [64]float64
 	var hardDeltas [64]float64
 	softCnt := 0
@@ -597,12 +585,7 @@ func (ls *LocalSearchSolver) calibrateParams() (float64, float64, float64) {
 		medHard = sample[hardCnt/2]
 	}
 	if ls.cfg.Mode == RelaxAdaptive && medSoft > 0 && medHard > 0 {
-		scaled := 2.0 * medSoft / medHard
-		if scaled < ls.cfg.MinLambda {
-			scaled = ls.cfg.MinLambda
-		} else if scaled > ls.cfg.MaxLambda {
-			scaled = ls.cfg.MaxLambda
-		}
+		scaled := clampFloat(2.0*medSoft/medHard, minLambda, maxLambda)
 		if scaled > initLambda {
 			initLambda = scaled
 		}

@@ -190,13 +190,6 @@ func genDemo3D(outPath string) {
 		cfg.Mode = solver.RelaxAdaptive
 		cfg.EnableLNS = idx >= 4
 		cfg.EnablePolishing = idx == len(checkpoints)-1
-		if idx < 3 {
-			cfg.InitialTemp = 60.0
-			cfg.FinalTemp = 8.0
-		} else {
-			cfg.InitialTemp = 15.0
-			cfg.FinalTemp = 0.2
-		}
 		res := solver.NewLocalSearchSolver(sd, cfg).Solve()
 		totalIter += res.Iterations
 		frames = append(frames, capture(sd, totalIter))
