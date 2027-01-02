@@ -551,7 +551,7 @@ func TestCalibrateParams(t *testing.T) {
 	t.Run("soft and hard scene", func(t *testing.T) {
 		_, sd := buildBoxScene(t, 12, true)
 		ls := NewLocalSearchSolver(sd, DefaultLocalSearchConfig())
-		tStart, tEnd, lambda, polishLambda := ls.calibrateParams()
+		tStart, tEnd, lambda := ls.calibrateParams()
 		if tStart <= tEnd || tEnd < calibMinTemp {
 			t.Fatalf("expected tStart > tEnd >= %v, got tStart=%.4f tEnd=%.4f", calibMinTemp, tStart, tEnd)
 		}
@@ -561,9 +561,6 @@ func TestCalibrateParams(t *testing.T) {
 		}
 		if lambda < minLambda || lambda > maxLambda {
 			t.Fatalf("lambda out of bounds: %v", lambda)
-		}
-		if polishLambda < polishLambdaMin || polishLambda > maxLambda {
-			t.Fatalf("polishLambda out of bounds: %v", polishLambda)
 		}
 	})
 
@@ -589,7 +586,7 @@ func TestCalibrateParams(t *testing.T) {
 		}
 		sd := director.NewScoreDirector(s)
 		ls := NewLocalSearchSolver(sd, DefaultLocalSearchConfig())
-		tStart, tEnd, _, _ := ls.calibrateParams()
+		tStart, tEnd, _ := ls.calibrateParams()
 		if tStart <= tEnd || tEnd < calibMinTemp {
 			t.Fatalf("hard-only scene: expected tStart > tEnd >= %v, got tStart=%.4f tEnd=%.4f", calibMinTemp, tStart, tEnd)
 		}
@@ -598,4 +595,44 @@ func TestCalibrateParams(t *testing.T) {
 			t.Fatalf("hard-only scene: expected tEnd <= %.4f, got %.4f", maxEnd, tEnd)
 		}
 	})
+}
+
+func TestLexicographicPolishing(t *testing.T) {
+	_, sd := buildBoxScene(t, 4, true)
+	ls := NewLocalSearchSolver(sd, DefaultLocalSearchConfig())
+
+	const hugeSoft = 1_000_000_000 * director.ScoreScale
+	const tinyLambda = 1e-6
+
+	// feasible to infeasible must be rejected even with huge soft improvement and high `temp`
+	curFeas := director.Score{Hard: 0, Soft: hugeSoft}
+	nextInfeas := director.Score{Hard: 1, Soft: 0}
+	if ls.acceptMove(curFeas, nextInfeas, nextInfeas.Sub(curFeas), tinyLambda, 1e12, true) {
+		t.Fatalf("expected feasible -> infeasible move to be rejected during polishing")
+	}
+
+	// lower `Hard` must be accepted even with huge soft worsening and zero `temp`
+	curInf := director.Score{Hard: 10, Soft: 0}
+	nextLowerHard := director.Score{Hard: 9, Soft: hugeSoft}
+	if !ls.acceptMove(curInf, nextLowerHard, nextLowerHard.Sub(curInf), tinyLambda, 0, true) {
+		t.Fatalf("expected hard-improving move to be accepted during polishing")
+	}
+
+	// higher `Hard` must be rejected even with huge soft improvement and high `temp`
+	curInfHighSoft := director.Score{Hard: 10, Soft: hugeSoft}
+	nextHigherHard := director.Score{Hard: 11, Soft: 0}
+	if ls.acceptMove(curInfHighSoft, nextHigherHard, nextHigherHard.Sub(curInfHighSoft), tinyLambda, 1e12, true) {
+		t.Fatalf("expected hard-worsening move to be rejected during polishing")
+	}
+
+	// equal `Hard` compares `Soft` directly
+	curEq := director.Score{Hard: 10, Soft: 100}
+	nextBetterSoft := director.Score{Hard: 10, Soft: 50}
+	if !ls.acceptMove(curEq, nextBetterSoft, nextBetterSoft.Sub(curEq), tinyLambda, 0, true) {
+		t.Fatalf("expected soft-improving move with equal hard to be accepted during polishing")
+	}
+	nextWorseSoft := director.Score{Hard: 10, Soft: 150}
+	if ls.acceptMove(curEq, nextWorseSoft, nextWorseSoft.Sub(curEq), tinyLambda, 0, true) {
+		t.Fatalf("expected soft-worsening move with equal hard to be rejected at zero temp")
+	}
 }

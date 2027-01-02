@@ -34,10 +34,8 @@ const (
 	minLambda             = 0.1
 	maxLambda             = 1e5
 
-	// exact-penalty polishing phase at the end of the search budget
-	polishFraction    = 0.15
-	polishLambdaMin   = 1e4
-	polishLambdaScale = 100.0
+	// lexicographic polishing phase at the end of the search budget
+	polishFraction = 0.15
 
 	// default LNS settings
 	defaultLNSStagnation = 8000
@@ -268,7 +266,7 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 		ls.rebuildActive()
 	}
 
-	tStart, tEnd, lambda, polishLambda := ls.calibrateParams()
+	tStart, tEnd, lambda := ls.calibrateParams()
 	logLambda := math.Log(lambda)
 	logMinLambda := math.Log(minLambda)
 	logMaxLambda := math.Log(maxLambda)
@@ -328,10 +326,6 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 
 		temp := tStart * math.Pow(tempRatio, progress)
 		polishing := ls.cfg.EnablePolishing && ls.cfg.Mode != RelaxStrict && progress >= 1.0-polishFraction
-		if polishing && lambda < polishLambda {
-			lambda = polishLambda
-			logLambda = math.Log(lambda)
-		}
 
 		if ls.cfg.EnableLNS && !polishing && itersSinceBest >= effectiveLNSStag && n >= 2 {
 			lnsAttempts++
@@ -519,10 +513,7 @@ func clampFloat(v, lo, hi float64) float64 {
 }
 
 func (ls *LocalSearchSolver) acceptMove(cur, next, delta director.Score, lambda, temp float64, polishing bool) bool {
-	if polishing && cur.IsFeasible() && !next.IsFeasible() {
-		return false
-	}
-	if ls.cfg.Mode == RelaxStrict {
+	if ls.cfg.Mode == RelaxStrict || polishing {
 		if cur.IsFeasible() && !next.IsFeasible() {
 			return false
 		}
@@ -549,8 +540,8 @@ func (ls *LocalSearchSolver) acceptMove(cur, next, delta director.Score, lambda,
 }
 
 // `calibrateParams` estimates starting and ending temperatures using two-quantile Boltzmann probabilities
-// and sets `lambda` and `polishLambda` from sampled move deltas
-func (ls *LocalSearchSolver) calibrateParams() (tStart, tEnd, lambda, polishLambda float64) {
+// and sets `lambda` from sampled move deltas
+func (ls *LocalSearchSolver) calibrateParams() (tStart, tEnd, lambda float64) {
 	var softDeltas [calibSamples]float64
 	var hardDeltas [calibSamples]float64
 	softCnt := 0
@@ -591,11 +582,6 @@ func (ls *LocalSearchSolver) calibrateParams() (tStart, tEnd, lambda, polishLamb
 		lambda = clampFloat(2.0*medSoft/medHard, defaultLambda, maxLambda)
 	}
 
-	polishLambda = polishLambdaMin
-	if medSoft > 0 && medHard > 0 {
-		polishLambda = clampFloat(polishLambdaScale*medSoft/medHard, polishLambdaMin, maxLambda)
-	}
-
 	typDelta := medSoft
 	lowDelta := lowSoft
 	if typDelta == 0 && medHard > 0 {
@@ -611,7 +597,7 @@ func (ls *LocalSearchSolver) calibrateParams() (tStart, tEnd, lambda, polishLamb
 		tEnd = calibDefaultEndTemp
 	}
 
-	return tStart, tEnd, lambda, polishLambda
+	return tStart, tEnd, lambda
 }
 
 func (ls *LocalSearchSolver) entityHardViolation(idx int) float64 {
