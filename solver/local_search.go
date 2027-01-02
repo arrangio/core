@@ -3,7 +3,6 @@ package solver
 import (
 	"math"
 	"math/rand"
-	"slices"
 	"time"
 
 	"github.com/arrangio/core/director"
@@ -11,28 +10,17 @@ import (
 )
 
 const (
-	defaultSeed          int64   = 1
-	defaultMaxIterations int     = 100_000
-	defaultLambda        float64 = 1.0
-	defaultFixedLambda   float64 = 10.0
-	defaultUnplaceWeight int     = 5
+	defaultSeed          int64 = 1
+	defaultMaxIterations int   = 100_000
+	defaultUnplaceWeight int   = 5
 
-	// two-quantile Boltzmann temperature calibration from trial moves
-	calibSamples          = 64
-	calibStartAcceptProb  = 0.50
-	calibEndAcceptProb    = 0.005
-	calibMaxEndTempRatio  = 0.01
-	calibDefaultStartTemp = 10.0
-	calibDefaultEndTemp   = 0.1
-	calibMinTemp          = 1e-6
+	// Late Acceptance Hill Climbing history length
+	lahcHistoryLen = 400
 
-	// windowed adaptive relaxation controller (Robbins-Monro)
-	adaptiveWindowSize    = 128
-	targetInfeasibleRatio = 0.06
-	adaptiveEta0          = 0.5
-	adaptiveDecayExp      = 0.6
-	minLambda             = 0.1
-	maxLambda             = 1e5
+	// strategic oscillation bounds relative to scene scale `S0 = scaleSoft / scaleHard`
+	oscFactor      = 2.0
+	minTildeLambda = 1e-4
+	maxTildeLambda = 1e4
 
 	// lexicographic polishing phase at the end of the search budget
 	polishFraction = 0.15
@@ -49,10 +37,10 @@ type RelaxationMode uint8
 const (
 	RelaxStrict   RelaxationMode = iota // reject infeasible moves from feasible states
 	RelaxFixed                          // fixed penalty multiplier `Lambda`
-	RelaxAdaptive                       // windowed adaptive controller for `lambda`
+	RelaxAdaptive                       // adaptive strategic oscillation for `lambda`
 )
 
-// `LocalSearchConfig` configures simulated annealing, feasibility relaxation, and optional LNS
+// `LocalSearchConfig` configures Late Acceptance Hill Climbing, feasibility relaxation, and optional LNS
 type LocalSearchConfig struct {
 	Seed                   int64
 	TimeBudget             time.Duration
@@ -150,13 +138,14 @@ func (a *activeSet) pick(rnd *rand.Rand) int {
 	return a.items[rnd.Intn(len(a.items))]
 }
 
-// `LocalSearchSolver` runs simulated annealing with windowed relaxation and optional LNS
+// `LocalSearchSolver` runs Late Acceptance Hill Climbing with strategic oscillation and optional LNS
 type LocalSearchSolver struct {
 	sd  *director.ScoreDirector
 	cfg LocalSearchConfig
 	rnd *rand.Rand
 	mg  *MoveGenerator
 
+	history []director.Score
 	best    poseCheckpoint
 	active  activeSet
 	idToIdx map[uint64]int
@@ -181,12 +170,13 @@ func NewLocalSearchSolver(sd *director.ScoreDirector, cfg LocalSearchConfig) *Lo
 	}
 
 	ls := &LocalSearchSolver{
-		sd:     sd,
-		cfg:    cfg,
-		rnd:    rand.New(rand.NewSource(cfg.Seed)), // #nosec G404 -- deterministic PRNG for local search
-		mg:     mg,
-		best:   newPoseCheckpoint(n),
-		active: newActiveSet(n),
+		sd:      sd,
+		cfg:     cfg,
+		rnd:     rand.New(rand.NewSource(cfg.Seed)), // #nosec G404 -- deterministic PRNG for local search
+		mg:      mg,
+		history: make([]director.Score, lahcHistoryLen),
+		best:    newPoseCheckpoint(n),
+		active:  newActiveSet(n),
 	}
 	if len(sd.State.LocalSpatialRules) > 0 && n > 0 {
 		ls.idToIdx = make(map[uint64]int, n)
@@ -256,7 +246,7 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 			BestFeasibleScore: bestFeasibleScore,
 			HasFeasible:       hasFeasible,
 			Duration:          time.Since(start),
-			FinalLambda:       ls.defaultLambda(),
+			FinalLambda:       ls.initialLambda(),
 		}
 	}
 
@@ -266,14 +256,23 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 		ls.rebuildActive()
 	}
 
-	tStart, tEnd, lambda := ls.calibrateParams()
-	logLambda := math.Log(lambda)
-	logMinLambda := math.Log(minLambda)
-	logMaxLambda := math.Log(maxLambda)
+	histLen := len(ls.history)
+	if ls.cfg.MaxIterations > 0 && ls.cfg.MaxIterations/8 < histLen {
+		histLen = max(1, ls.cfg.MaxIterations/8)
+	}
+	for i := 0; i < histLen; i++ {
+		ls.history[i] = currentScore
+	}
+	scaleSoft := 0.0
+	scaleHard := 0.0
+	hasSceneScale := false
+	tildeLambda := 1.0
+	lambda := ls.initialLambda()
+	infeasSteps := 0
+	feasStagSteps := 0
+	infeasStride := max(1, n)
+	relaxStride := max(histLen, n)
 
-	infeasibleInWindow := 0
-	feasImprovedInWindow := false
-	windowIdx := 0
 	itersSinceBest := 0
 	acceptedMoves := 0
 	lnsAttempts := 0
@@ -282,7 +281,7 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 	var elapsed time.Duration
 	progress := 0.0
 	iters := 0
-	tempRatio := tEnd / tStart
+	polished := false
 	baseLNSStag := ls.cfg.LNSStagnation
 	maxLNSStag := ls.cfg.LNSStagnation * 4
 	lnsFails := 0
@@ -299,8 +298,11 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 			if !hasFeasible {
 				timeToFirstFeasible = time.Since(start)
 				hasFeasible = true
+				for i := 0; i < histLen; i++ {
+					ls.history[i] = score
+				}
 			}
-			feasImprovedInWindow = true
+			feasStagSteps = 0
 		}
 		return true
 	}
@@ -324,13 +326,26 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 			progress = 1.0
 		}
 
-		temp := tStart * math.Pow(tempRatio, progress)
+		v := iters % histLen
+		late := ls.history[v]
 		polishing := ls.cfg.EnablePolishing && ls.cfg.Mode != RelaxStrict && progress >= 1.0-polishFraction
+		if polishing && !polished {
+			polished = true
+			if bestScore.BetterThan(currentScore) {
+				ls.best.restore(ls.sd)
+				currentScore = bestScore
+				if currentScore.IsFeasible() {
+					ls.active.clear()
+				} else {
+					ls.rebuildActive()
+				}
+			}
+		}
 
 		if ls.cfg.EnableLNS && !polishing && itersSinceBest >= effectiveLNSStag && n >= 2 {
 			lnsAttempts++
 			lnsImprovedBest := false
-			afterScore, accepted := ls.runLNS(currentScore, lambda, temp, lnsFails)
+			afterScore, accepted := ls.runLNS(currentScore, late, lambda, lnsFails)
 			if accepted {
 				currentScore = afterScore
 				acceptedMoves++
@@ -357,8 +372,36 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 
 		if m, ok := ls.nextMove(currentScore.IsFeasible()); ok {
 			delta := ls.sd.ApplyMove(m)
+			updateFrugalMedian(&scaleSoft, math.Abs(delta.SoftFloat()))
+			updateFrugalMedian(&scaleHard, math.Abs(delta.HardFloat()))
+			switch ls.cfg.Mode {
+			case RelaxFixed:
+				if ls.cfg.Lambda > 0 {
+					lambda = ls.cfg.Lambda
+				} else if scaleSoft > 0 && scaleHard > 0 {
+					lambda = scaleSoft / scaleHard
+				} else {
+					lambda = 1.0
+				}
+			case RelaxAdaptive:
+				if scaleSoft > 0 && scaleHard > 0 {
+					sceneScale := scaleSoft / scaleHard
+					if !hasSceneScale {
+						hasSceneScale = true
+						if ls.cfg.Lambda > 0 {
+							tildeLambda = clampFloat(ls.cfg.Lambda/sceneScale, minTildeLambda, maxTildeLambda)
+						}
+					}
+					lambda = sceneScale * tildeLambda
+				} else if ls.cfg.Lambda > 0 {
+					lambda = ls.cfg.Lambda * tildeLambda
+				} else {
+					lambda = tildeLambda
+				}
+			}
+
 			nextScore := currentScore.Add(delta)
-			if ls.acceptMove(currentScore, nextScore, delta, lambda, temp, polishing) {
+			if ls.acceptMove(currentScore, nextScore, delta, late, lambda, polishing) {
 				ls.best.recordMove(m)
 				currentScore = nextScore
 				acceptedMoves++
@@ -371,22 +414,35 @@ func (ls *LocalSearchSolver) Solve() LocalSearchResult {
 			}
 		}
 
-		if !currentScore.IsFeasible() {
-			infeasibleInWindow++
+		// non-increasing LAHC history update
+		if ls.cfg.Mode == RelaxStrict || polishing {
+			if currentScore.BetterThan(ls.history[v]) {
+				ls.history[v] = currentScore
+			}
+		} else if currentScore.IsFeasible() {
+			if !ls.history[v].IsFeasible() || currentScore.Soft < ls.history[v].Soft {
+				ls.history[v] = currentScore
+			}
+		} else if !ls.history[v].IsFeasible() && scoreEnergy(currentScore, lambda) < scoreEnergy(ls.history[v], lambda) {
+			ls.history[v] = currentScore
 		}
 
-		if ls.cfg.Mode == RelaxAdaptive && !polishing && iters%adaptiveWindowSize == 0 {
-			windowIdx++
-			qk := float64(infeasibleInWindow) / float64(adaptiveWindowSize)
-			step := adaptiveEta0 / math.Pow(float64(windowIdx), adaptiveDecayExp)
-			diff := qk - targetInfeasibleRatio
-			// lower `lambda` only when the search is not making feasible progress
-			if diff > 0 || !feasImprovedInWindow {
-				logLambda = clampFloat(logLambda+step*diff, logMinLambda, logMaxLambda)
-				lambda = math.Exp(logLambda)
+		if ls.cfg.Mode == RelaxAdaptive && !polishing {
+			if !currentScore.IsFeasible() {
+				infeasSteps++
+				feasStagSteps = 0
+				if infeasSteps >= infeasStride {
+					tildeLambda = min(tildeLambda*oscFactor, maxTildeLambda)
+					infeasSteps = 0
+				}
+			} else {
+				feasStagSteps++
+				if feasStagSteps >= relaxStride {
+					tildeLambda = max(tildeLambda/oscFactor, minTildeLambda)
+					feasStagSteps = 0
+					infeasSteps = 0
+				}
 			}
-			infeasibleInWindow = 0
-			feasImprovedInWindow = false
 		}
 	}
 
@@ -485,21 +541,34 @@ func (ls *LocalSearchSolver) updateActive(cur director.Score, m director.MoveOp)
 	}
 }
 
-func (ls *LocalSearchSolver) defaultLambda() float64 {
-	switch ls.cfg.Mode {
-	case RelaxFixed:
-		if ls.cfg.Lambda > 0 {
-			return ls.cfg.Lambda
-		}
-		return defaultFixedLambda
-	case RelaxAdaptive:
-		if ls.cfg.Lambda > 0 {
-			return clampFloat(ls.cfg.Lambda, minLambda, maxLambda)
-		}
-		return defaultLambda
-	default:
-		return 1.0
+func (ls *LocalSearchSolver) initialLambda() float64 {
+	if ls.cfg.Lambda > 0 {
+		return ls.cfg.Lambda
 	}
+	return 1.0
+}
+
+func updateFrugalMedian(med *float64, x float64) {
+	if x <= 0 {
+		return
+	}
+	if *med <= 0 {
+		*med = x
+		return
+	}
+	if x == *med {
+		return
+	}
+	const step = 1.05
+	if x > *med {
+		*med *= step
+	} else {
+		*med /= step
+	}
+}
+
+func scoreEnergy(s director.Score, lambda float64) float64 {
+	return s.SoftFloat() + lambda*s.HardFloat()
 }
 
 func clampFloat(v, lo, hi float64) float64 {
@@ -512,8 +581,8 @@ func clampFloat(v, lo, hi float64) float64 {
 	return v
 }
 
-func (ls *LocalSearchSolver) acceptMove(cur, next, delta director.Score, lambda, temp float64, polishing bool) bool {
-	if ls.cfg.Mode == RelaxStrict || polishing {
+func (ls *LocalSearchSolver) acceptMove(cur, next, delta, late director.Score, lambda float64, polishing bool) bool {
+	if polishing {
 		if cur.IsFeasible() && !next.IsFeasible() {
 			return false
 		}
@@ -525,79 +594,32 @@ func (ls *LocalSearchSolver) acceptMove(cur, next, delta director.Score, lambda,
 				return false
 			}
 		}
-		dSoft := delta.SoftFloat()
-		if dSoft <= 0 {
-			return true
+		return next.Soft <= cur.Soft
+	}
+	if ls.cfg.Mode == RelaxStrict {
+		if cur.IsFeasible() && !next.IsFeasible() {
+			return false
 		}
-		return temp > 0 && ls.rnd.Float64() < math.Exp(-dSoft/temp)
+		if !cur.IsFeasible() {
+			if next.Hard < cur.Hard {
+				return true
+			}
+			if next.Hard > cur.Hard {
+				return false
+			}
+		}
+		return next.Soft <= cur.Soft || (late.Hard == next.Hard && next.Soft <= late.Soft)
 	}
 
 	dE := delta.SoftFloat() + lambda*delta.HardFloat()
 	if dE <= 0 {
 		return true
 	}
-	return temp > 0 && ls.rnd.Float64() < math.Exp(-dE/temp)
-}
-
-// `calibrateParams` estimates starting and ending temperatures using two-quantile Boltzmann probabilities
-// and sets `lambda` from sampled move deltas
-func (ls *LocalSearchSolver) calibrateParams() (tStart, tEnd, lambda float64) {
-	var softDeltas [calibSamples]float64
-	var hardDeltas [calibSamples]float64
-	softCnt := 0
-	hardCnt := 0
-	for i := 0; i < calibSamples; i++ {
-		m, ok := ls.mg.NextRandom(ls.sd.State)
-		if !ok {
-			continue
-		}
-		d := ls.sd.ApplyMove(m)
-		ls.sd.RevertMove(m)
-		if absSoft := math.Abs(d.SoftFloat()); absSoft > 0 {
-			softDeltas[softCnt] = absSoft
-			softCnt++
-		}
-		if absHard := math.Abs(d.HardFloat()); absHard > 0 {
-			hardDeltas[hardCnt] = absHard
-			hardCnt++
-		}
+	// never use stale LAHC history to worsen `Hard` or compare against a more-infeasible `late` entry
+	if next.Hard > cur.Hard || late.Hard > cur.Hard {
+		return false
 	}
-
-	var medSoft, lowSoft, medHard, lowHard float64
-	if softCnt > 0 {
-		sample := softDeltas[:softCnt]
-		slices.Sort(sample)
-		medSoft = sample[softCnt/2]
-		lowSoft = sample[softCnt/10]
-	}
-	if hardCnt > 0 {
-		sample := hardDeltas[:hardCnt]
-		slices.Sort(sample)
-		medHard = sample[hardCnt/2]
-		lowHard = sample[hardCnt/10]
-	}
-
-	lambda = ls.defaultLambda()
-	if ls.cfg.Mode == RelaxAdaptive && ls.cfg.Lambda == 0 && medSoft > 0 && medHard > 0 {
-		lambda = clampFloat(2.0*medSoft/medHard, defaultLambda, maxLambda)
-	}
-
-	typDelta := medSoft
-	lowDelta := lowSoft
-	if typDelta == 0 && medHard > 0 {
-		typDelta = lambda * medHard
-		lowDelta = lambda * lowHard
-	}
-	if typDelta > 0 {
-		tStart = max(calibMinTemp, -typDelta/math.Log(calibStartAcceptProb))
-		tEnd = max(calibMinTemp, -lowDelta/math.Log(calibEndAcceptProb))
-		tEnd = min(tEnd, max(calibMinTemp, tStart*calibMaxEndTempRatio))
-	} else {
-		tStart = calibDefaultStartTemp
-		tEnd = calibDefaultEndTemp
-	}
-
-	return tStart, tEnd, lambda
+	return scoreEnergy(next, lambda) <= scoreEnergy(late, lambda)
 }
 
 func (ls *LocalSearchSolver) entityHardViolation(idx int) float64 {

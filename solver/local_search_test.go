@@ -547,52 +547,72 @@ func TestActiveSetTracksNeighbors(t *testing.T) {
 	})
 }
 
-func TestCalibrateParams(t *testing.T) {
-	t.Run("soft and hard scene", func(t *testing.T) {
-		_, sd := buildBoxScene(t, 12, true)
+func TestLAHCAcceptance(t *testing.T) {
+	t.Run("adaptive mode accepts up to late energy", func(t *testing.T) {
+		_, sd := buildBoxScene(t, 4, true)
 		ls := NewLocalSearchSolver(sd, DefaultLocalSearchConfig())
-		tStart, tEnd, lambda := ls.calibrateParams()
-		if tStart <= tEnd || tEnd < calibMinTemp {
-			t.Fatalf("expected tStart > tEnd >= %v, got tStart=%.4f tEnd=%.4f", calibMinTemp, tStart, tEnd)
+
+		cur := director.Score{Hard: 0, Soft: 100 * director.ScoreScale}
+		late := director.Score{Hard: 0, Soft: 150 * director.ScoreScale}
+
+		nextWorseButOk := director.Score{Hard: 0, Soft: 140 * director.ScoreScale}
+		if !ls.acceptMove(cur, nextWorseButOk, nextWorseButOk.Sub(cur), late, 1.0, false) {
+			t.Fatalf("expected move <= late energy to be accepted")
 		}
-		maxEnd := max(calibMinTemp, tStart*calibMaxEndTempRatio)
-		if tEnd > maxEnd+1e-9 {
-			t.Fatalf("expected tEnd <= %.4f (tStart*%.3f), got %.4f", maxEnd, calibMaxEndTempRatio, tEnd)
-		}
-		if lambda < minLambda || lambda > maxLambda {
-			t.Fatalf("lambda out of bounds: %v", lambda)
+
+		nextTooWorse := director.Score{Hard: 0, Soft: 160 * director.ScoreScale}
+		if ls.acceptMove(cur, nextTooWorse, nextTooWorse.Sub(cur), late, 1.0, false) {
+			t.Fatalf("expected move > late energy to be rejected")
 		}
 	})
 
-	t.Run("hard-only scene fallback", func(t *testing.T) {
-		b := director.NewBuilder(
-			geometry.Point64{X: 0, Y: 0, Z: 0},
-			geometry.Point64{X: 50, Y: 50, Z: 50},
-			16,
-		)
-		def := entity.NewEntityDef(false, geometry.RotNone, nil, geometry.Box{W: 15, H: 15, D: 15}, nil)
-		for i := 0; i < 6; i++ {
-			e := entity.NewEntity(def, uint64(i+1), tags.NewMask(), geometry.Point64{X: int64(i * 4), Y: 0, Z: 0})
-			e.State.Placed = true
-			b.AddEntities(e)
+	t.Run("strict mode keeps feasibility and compares against late", func(t *testing.T) {
+		_, sd := buildBoxScene(t, 4, true)
+		cfg := DefaultLocalSearchConfig()
+		cfg.Mode = RelaxStrict
+		ls := NewLocalSearchSolver(sd, cfg)
+
+		curFeas := director.Score{Hard: 0, Soft: 100 * director.ScoreScale}
+		lateInfeas := director.Score{Hard: 5 * director.ScoreScale, Soft: 0}
+		nextInfeas := director.Score{Hard: 1 * director.ScoreScale, Soft: 0}
+		if ls.acceptMove(curFeas, nextInfeas, nextInfeas.Sub(curFeas), lateInfeas, 1.0, false) {
+			t.Fatalf("expected feasible -> infeasible move to be rejected in strict mode")
 		}
-		b.AddHardRule(&rules.NoCollisionRule{
-			Target:   rules.Selector{MatchAny: true},
-			Obstacle: rules.Selector{MatchAny: true},
-		})
-		s, err := b.Build()
-		if err != nil {
-			t.Fatalf("build failed: %v", err)
+
+		lateFeas := director.Score{Hard: 0, Soft: 150 * director.ScoreScale}
+		nextOk := director.Score{Hard: 0, Soft: 140 * director.ScoreScale}
+		if !ls.acceptMove(curFeas, nextOk, nextOk.Sub(curFeas), lateFeas, 1.0, false) {
+			t.Fatalf("expected feasible move <= late score to be accepted in strict mode")
 		}
-		sd := director.NewScoreDirector(s)
+
+		nextBad := director.Score{Hard: 0, Soft: 160 * director.ScoreScale}
+		if ls.acceptMove(curFeas, nextBad, nextBad.Sub(curFeas), lateFeas, 1.0, false) {
+			t.Fatalf("expected feasible move > late score to be rejected in strict mode")
+		}
+
+		curInf := director.Score{Hard: 10, Soft: 100}
+		nextWorseSoft := director.Score{Hard: 10, Soft: 1000}
+		lateHigherHard := director.Score{Hard: 50, Soft: 0}
+		if ls.acceptMove(curInf, nextWorseSoft, nextWorseSoft.Sub(curInf), lateHigherHard, 1.0, false) {
+			t.Fatalf("expected infeasible soft worsening against higher-hard late to be rejected in strict mode")
+		}
+	})
+
+	t.Run("stale infeasible late does not allow hard regression", func(t *testing.T) {
+		_, sd := buildBoxScene(t, 4, true)
 		ls := NewLocalSearchSolver(sd, DefaultLocalSearchConfig())
-		tStart, tEnd, _ := ls.calibrateParams()
-		if tStart <= tEnd || tEnd < calibMinTemp {
-			t.Fatalf("hard-only scene: expected tStart > tEnd >= %v, got tStart=%.4f tEnd=%.4f", calibMinTemp, tStart, tEnd)
+
+		cur := director.Score{Hard: 10, Soft: 100}
+		nextWorseHard := director.Score{Hard: 20, Soft: 100}
+		lateVeryInfeas := director.Score{Hard: 100, Soft: 100}
+		if ls.acceptMove(cur, nextWorseHard, nextWorseHard.Sub(cur), lateVeryInfeas, 1.0, false) {
+			t.Fatalf("expected move worsening hard to be rejected against stale infeasible late")
 		}
-		maxEnd := max(calibMinTemp, tStart*calibMaxEndTempRatio)
-		if tEnd > maxEnd+1e-9 {
-			t.Fatalf("hard-only scene: expected tEnd <= %.4f, got %.4f", maxEnd, tEnd)
+
+		nextWorseSoft := director.Score{Hard: 10, Soft: 200}
+		lateMoreInfeas := director.Score{Hard: 50, Soft: 100}
+		if ls.acceptMove(cur, nextWorseSoft, nextWorseSoft.Sub(cur), lateMoreInfeas, 1.0, false) {
+			t.Fatalf("expected uphill move to be rejected against more-infeasible late")
 		}
 	})
 }
@@ -603,36 +623,121 @@ func TestLexicographicPolishing(t *testing.T) {
 
 	const hugeSoft = 1_000_000_000 * director.ScoreScale
 	const tinyLambda = 1e-6
+	badLate := director.Score{Hard: 1000, Soft: hugeSoft}
 
-	// feasible to infeasible must be rejected even with huge soft improvement and high `temp`
+	// feasible to infeasible must be rejected even with huge soft improvement and bad `late`
 	curFeas := director.Score{Hard: 0, Soft: hugeSoft}
 	nextInfeas := director.Score{Hard: 1, Soft: 0}
-	if ls.acceptMove(curFeas, nextInfeas, nextInfeas.Sub(curFeas), tinyLambda, 1e12, true) {
+	if ls.acceptMove(curFeas, nextInfeas, nextInfeas.Sub(curFeas), badLate, tinyLambda, true) {
 		t.Fatalf("expected feasible -> infeasible move to be rejected during polishing")
 	}
 
-	// lower `Hard` must be accepted even with huge soft worsening and zero `temp`
+	// lower `Hard` must be accepted even with huge soft worsening
 	curInf := director.Score{Hard: 10, Soft: 0}
 	nextLowerHard := director.Score{Hard: 9, Soft: hugeSoft}
-	if !ls.acceptMove(curInf, nextLowerHard, nextLowerHard.Sub(curInf), tinyLambda, 0, true) {
+	if !ls.acceptMove(curInf, nextLowerHard, nextLowerHard.Sub(curInf), badLate, tinyLambda, true) {
 		t.Fatalf("expected hard-improving move to be accepted during polishing")
 	}
 
-	// higher `Hard` must be rejected even with huge soft improvement and high `temp`
+	// higher `Hard` must be rejected even with huge soft improvement and bad `late`
 	curInfHighSoft := director.Score{Hard: 10, Soft: hugeSoft}
 	nextHigherHard := director.Score{Hard: 11, Soft: 0}
-	if ls.acceptMove(curInfHighSoft, nextHigherHard, nextHigherHard.Sub(curInfHighSoft), tinyLambda, 1e12, true) {
+	if ls.acceptMove(curInfHighSoft, nextHigherHard, nextHigherHard.Sub(curInfHighSoft), badLate, tinyLambda, true) {
 		t.Fatalf("expected hard-worsening move to be rejected during polishing")
 	}
 
-	// equal `Hard` compares `Soft` directly
+	// equal `Hard` compares `Soft` strictly and ignores `late`
 	curEq := director.Score{Hard: 10, Soft: 100}
 	nextBetterSoft := director.Score{Hard: 10, Soft: 50}
-	if !ls.acceptMove(curEq, nextBetterSoft, nextBetterSoft.Sub(curEq), tinyLambda, 0, true) {
+	if !ls.acceptMove(curEq, nextBetterSoft, nextBetterSoft.Sub(curEq), badLate, tinyLambda, true) {
 		t.Fatalf("expected soft-improving move with equal hard to be accepted during polishing")
 	}
 	nextWorseSoft := director.Score{Hard: 10, Soft: 150}
-	if ls.acceptMove(curEq, nextWorseSoft, nextWorseSoft.Sub(curEq), tinyLambda, 0, true) {
-		t.Fatalf("expected soft-worsening move with equal hard to be rejected at zero temp")
+	if ls.acceptMove(curEq, nextWorseSoft, nextWorseSoft.Sub(curEq), badLate, tinyLambda, true) {
+		t.Fatalf("expected soft-worsening move with equal hard to be rejected during polishing")
+	}
+}
+
+func TestLocalSearchScaleInvariance(t *testing.T) {
+	buildScaled := func(softWeight float64) *director.ScoreDirector {
+		b := director.NewBuilder(geometry.Point64{X: 0, Y: 0, Z: 0}, geometry.Point64{X: 100, Y: 100, Z: 100}, 16)
+		for i := 0; i < 12; i++ {
+			e := entity.BuildTestEntity(entity.TestEntity{
+				ID:           uint64(i + 1),
+				W:            15,
+				H:            15,
+				D:            15,
+				RotationMask: geometry.RotAll24,
+				Anchor:       geometry.Point64{X: int64((i * 7) % 70), Y: int64((i * 11) % 70), Z: 0},
+			})
+			e.State.Placed = true
+			b.AddEntities(e)
+			b.SetDomain(e.ID, director.PlacementDomain{
+				Kind: director.DomainBox,
+				Min:  geometry.Point64{X: 0, Y: 0, Z: 0},
+				Max:  geometry.Point64{X: 99, Y: 99, Z: 99},
+				Step: geometry.Point64{X: 1, Y: 1, Z: 1},
+			})
+		}
+		b.AddHardRule(&rules.NoCollisionRule{Target: rules.Selector{MatchAny: true}, Obstacle: rules.Selector{MatchAny: true}})
+		b.AddHardRule(&rules.ContainmentRule{
+			Target: rules.Selector{MatchAny: true},
+			Min:    geometry.Point64{X: 0, Y: 0, Z: 0},
+			Max:    geometry.Point64{X: 100, Y: 100, Z: 100},
+		})
+		b.AddSoftRule(&rules.BoundingBoxRule{Target: rules.Selector{MatchAny: true}, Axes: rules.BBoxAxesXYZ}, softWeight)
+
+		state, err := b.Build()
+		if err != nil {
+			t.Fatalf("build scaled scene (%g): %v", softWeight, err)
+		}
+		return director.NewScoreDirector(state)
+	}
+
+	run := func(scale float64) LocalSearchResult {
+		cfg := DefaultLocalSearchConfig()
+		cfg.Seed = 42
+		cfg.MaxIterations = 15_000
+		cfg.Mode = RelaxAdaptive
+		return NewLocalSearchSolver(buildScaled(scale), cfg).Solve()
+	}
+
+	resLow := run(1e-3)
+	resBase := run(1.0)
+	resHigh := run(1e4)
+
+	for _, tc := range []struct {
+		name  string
+		scale float64
+		res   LocalSearchResult
+	}{
+		{"low", 1e-3, resLow},
+		{"base", 1.0, resBase},
+		{"high", 1e4, resHigh},
+	} {
+		if !tc.res.HasFeasible || !tc.res.FinalScore.IsFeasible() {
+			t.Fatalf("%s (scale=%g): expected feasible solution, got %+v", tc.name, tc.scale, tc.res.FinalScore)
+		}
+	}
+
+	normLow := resLow.FinalScore.SoftFloat() / 1e-3
+	normBase := resBase.FinalScore.SoftFloat()
+	normHigh := resHigh.FinalScore.SoftFloat() / 1e4
+	if normBase > 0 {
+		if normLow > 2.0*normBase || normLow < 0.5*normBase {
+			t.Fatalf("normalized soft drifted at 1e-3: low=%v base=%v", normLow, normBase)
+		}
+		if normHigh > 2.0*normBase || normHigh < 0.5*normBase {
+			t.Fatalf("normalized soft drifted at 1e4: high=%v base=%v", normHigh, normBase)
+		}
+	}
+
+	highRatio := resHigh.FinalLambda / resBase.FinalLambda
+	if highRatio < 1e3 || highRatio > 1e5 {
+		t.Fatalf("lambda did not scale at 1e4: high=%v base=%v ratio=%v", resHigh.FinalLambda, resBase.FinalLambda, highRatio)
+	}
+	lowRatio := resLow.FinalLambda / resBase.FinalLambda
+	if lowRatio < 1e-4 || lowRatio > 1e-2 {
+		t.Fatalf("lambda did not scale at 1e-3: low=%v base=%v ratio=%v", resLow.FinalLambda, resBase.FinalLambda, lowRatio)
 	}
 }

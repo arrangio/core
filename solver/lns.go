@@ -7,7 +7,7 @@ import (
 	"github.com/arrangio/core/geometry"
 )
 
-func (ls *LocalSearchSolver) runLNS(beforeScore director.Score, lambda, temp float64, lnsFails int) (director.Score, bool) {
+func (ls *LocalSearchSolver) runLNS(beforeScore, lateScore director.Score, lambda float64, lnsFails int) (director.Score, bool) {
 	s := ls.sd.State
 	n := len(s.Entities)
 
@@ -122,7 +122,7 @@ func (ls *LocalSearchSolver) runLNS(beforeScore director.Score, lambda, temp flo
 	afterScore := ls.sd.CalculateTotalScore()
 	delta := afterScore.Sub(beforeScore)
 	becameFeasible := !beforeScore.IsFeasible() && afterScore.IsFeasible()
-	if !becameFeasible && !ls.acceptMove(beforeScore, afterScore, delta, lambda, temp, false) {
+	if !becameFeasible && !ls.acceptMove(beforeScore, afterScore, delta, lateScore, lambda, false) {
 		ls.lnsCP.restore(ls.sd)
 		return beforeScore, false
 	}
